@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>脉搏工坊 · AI 日报周报与项目进展系统</title>
+    <link rel="preload" href="/api/bootstrap" as="fetch" crossorigin="use-credentials" />
+    <style>
+      body{margin:0;background:#eef0f4;font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;color:#14161a}
+      .boot-shell{display:grid;grid-template-columns:266px minmax(0,1fr);gap:22px;max-width:1480px;margin:0 auto;padding:18px 22px;min-height:100vh}
+      .boot-dock{background:#16120e;border-radius:24px;height:calc(100vh - 36px)}
+      .boot-main{display:flex;flex-direction:column;gap:18px}
+      .boot-card{background:#fff;border-radius:22px;border:1px solid rgba(20,22,26,.08)}
+      @media(max-width:980px){.boot-shell{grid-template-columns:1fr;padding:12px}.boot-dock{display:none}}
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="boot-shell" aria-hidden="true">
+        <div class="boot-dock"></div>
+        <div class="boot-main">
+          <div class="boot-card" style="height:88px"></div>
+          <div class="boot-card" style="height:380px"></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

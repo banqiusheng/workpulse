@@ -1,0 +1,7 @@
+# 本地开发环境变量模板（复制为 .dev.vars 后使用，也可以直接在系统后台「系统配置」可视化填写）
+
+# 可选：默认 Gemini 或 OpenAI 兼容大模型 API Key（若留空，可在网页后台「系统配置 -> AI 模型网关」直接保存）
+LLM_API_KEY=
+
+# 可选：应用全局加密种子
+APP_SECRET=replace-with-random-secret
