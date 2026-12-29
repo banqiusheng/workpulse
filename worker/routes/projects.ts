@@ -14,6 +14,7 @@ import {
   getBeijingDateStr,
   getNowIso,
   safeJsonParse,
+  serializeDailyReportRow,
 } from "../utils";
 import {
   addDaysYmd,
@@ -580,9 +581,36 @@ projectRoutes.get("/:id", async (c) => {
   const user = c.get("user");
   const projectId = c.req.param("id");
 
-  // 单次 D1 batch 一次性取回项目主体、成员列表、里程碑、交付项、进展流水与在职名册！
-  const [projRes, membersRes, milestonesRes, deliverablesRes, logsRes, activeUsersRes] =
-    await c.env.DB.batch<Record<string, unknown>>([
+  // 单次 D1 batch 一次性取回项目主体、成员列表、里程碑、交付项、进展流水、成员原始日报与在职名册！
+  const memberReportsStmt =
+    user.systemRole === "admin"
+      ? c.env.DB.prepare(
+          `SELECT r.*, u.name AS user_name, u.job_title AS user_job_title
+           FROM daily_reports r
+           JOIN project_members pm ON pm.user_id = r.user_id AND pm.project_id = ?
+           JOIN users u ON u.id = r.user_id
+           ORDER BY r.report_date DESC, r.updated_at DESC
+           LIMIT 30`
+        ).bind(projectId)
+      : c.env.DB.prepare(
+          `SELECT r.*, u.name AS user_name, u.job_title AS user_job_title
+           FROM daily_reports r
+           JOIN project_members pm ON pm.user_id = r.user_id AND pm.project_id = ?
+           JOIN users u ON u.id = r.user_id
+           WHERE r.user_id = ?
+           ORDER BY r.report_date DESC, r.updated_at DESC
+           LIMIT 20`
+        ).bind(projectId, user.id);
+
+  const [
+    projRes,
+    membersRes,
+    milestonesRes,
+    deliverablesRes,
+    logsRes,
+    activeUsersRes,
+    memberReportsRes,
+  ] = await c.env.DB.batch<Record<string, unknown>>([
       c.env.DB.prepare(
         `SELECT p.*,
                 (SELECT COUNT(*) FROM project_members pm WHERE pm.project_id = p.id) AS member_count,
@@ -612,11 +640,15 @@ projectRoutes.get("/:id", async (c) => {
          ORDER BY d.sort_order ASC, u.name ASC`
       ).bind(projectId),
       c.env.DB.prepare(
-        `SELECT l.*, u.name AS user_name, ms.title AS milestone_title, d.title AS deliverable_title
+        `SELECT l.*, u.name AS user_name, ms.title AS milestone_title, d.title AS deliverable_title,
+                dr.raw_content AS daily_raw_content, dr.version AS daily_version,
+                wr.summary_content AS weekly_summary_content, wr.version AS weekly_version
          FROM project_progress_logs l
          JOIN users u ON u.id = l.user_id
          LEFT JOIN project_milestones ms ON ms.id = l.milestone_id
          LEFT JOIN member_deliverables d ON d.id = l.deliverable_id
+         LEFT JOIN daily_reports dr ON l.source_type = 'daily' AND dr.id = l.source_report_id
+         LEFT JOIN weekly_reports wr ON l.source_type = 'weekly' AND wr.id = l.source_report_id
          WHERE l.project_id = ?
          ORDER BY l.log_date DESC, l.created_at DESC
          LIMIT 100`
@@ -625,6 +657,7 @@ projectRoutes.get("/:id", async (c) => {
         `SELECT id, username, name, system_role, job_title, general_responsibilities, must_change_password, is_active, created_at
          FROM users WHERE is_active = 1 ORDER BY name ASC`
       ),
+      memberReportsStmt,
     ]);
 
   const projRow = projRes.results?.[0] ?? null;
@@ -736,26 +769,46 @@ projectRoutes.get("/:id", async (c) => {
     };
   });
 
-  const progressLogs: ProjectProgressLog[] = (logsRes.results ?? []).map((l) => ({
-    id: String(l.id),
-    sourceType: l.source_type as ProjectProgressLog["sourceType"],
-    sourceLabel: l.source_label ? String(l.source_label) : null,
-    meetingId: l.meeting_id ? String(l.meeting_id) : null,
-    sourceReportId: l.source_report_id ? String(l.source_report_id) : null,
-    userId: String(l.user_id),
-    userName: String(l.user_name),
-    logDate: String(l.log_date),
-    projectId: String(l.project_id),
-    projectName: String(projRow.name),
-    milestoneId: l.milestone_id ? String(l.milestone_id) : null,
-    milestoneTitle: l.milestone_title ? String(l.milestone_title) : null,
-    deliverableId: l.deliverable_id ? String(l.deliverable_id) : null,
-    deliverableTitle: l.deliverable_title ? String(l.deliverable_title) : null,
-    extractedWork: String(l.extracted_work),
-    impactNote: String(l.impact_note ?? ""),
-    blockerNote: l.blocker_note ? String(l.blocker_note) : null,
-    createdAt: String(l.created_at),
-  }));
+  const progressLogs: ProjectProgressLog[] = (logsRes.results ?? []).map((l) => {
+    const canSeeRaw = user.systemRole === "admin" || String(l.user_id) === user.id;
+    const rawText = canSeeRaw
+      ? (l.daily_raw_content as string | null) ??
+        (l.weekly_summary_content as string | null) ??
+        null
+      : null;
+    const ver =
+      l.daily_version !== null && l.daily_version !== undefined
+        ? Number(l.daily_version)
+        : l.weekly_version !== null && l.weekly_version !== undefined
+          ? Number(l.weekly_version)
+          : null;
+    return {
+      id: String(l.id),
+      sourceType: l.source_type as ProjectProgressLog["sourceType"],
+      sourceLabel: l.source_label ? String(l.source_label) : null,
+      meetingId: l.meeting_id ? String(l.meeting_id) : null,
+      sourceReportId: l.source_report_id ? String(l.source_report_id) : null,
+      userId: String(l.user_id),
+      userName: String(l.user_name),
+      logDate: String(l.log_date),
+      projectId: String(l.project_id),
+      projectName: String(projRow.name),
+      milestoneId: l.milestone_id ? String(l.milestone_id) : null,
+      milestoneTitle: l.milestone_title ? String(l.milestone_title) : null,
+      deliverableId: l.deliverable_id ? String(l.deliverable_id) : null,
+      deliverableTitle: l.deliverable_title ? String(l.deliverable_title) : null,
+      extractedWork: String(l.extracted_work),
+      impactNote: String(l.impact_note ?? ""),
+      blockerNote: l.blocker_note ? String(l.blocker_note) : null,
+      rawReportContent: rawText,
+      reportVersion: ver,
+      createdAt: String(l.created_at),
+    };
+  });
+
+  const memberDailyReports = (memberReportsRes.results ?? []).map((row) =>
+    serializeDailyReportRow(row, [], user.systemRole)
+  );
 
   const pendingDraft = canManage
     ? safeJsonParse<DecomposedBaselineDraft | null>(
@@ -774,6 +827,7 @@ projectRoutes.get("/:id", async (c) => {
     milestones,
     deliverables,
     progressLogs,
+    memberDailyReports,
   });
 });
 

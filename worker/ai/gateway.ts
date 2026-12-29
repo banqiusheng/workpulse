@@ -187,7 +187,9 @@ export async function callStructuredLlm<T>(params: {
 
   const validated = params.schema.safeParse(parsedJson);
   if (!validated.success) {
-    throw new Error(`模型输出结构不符合契约: ${validated.error.issues[0]?.message ?? "校验未通过"}`);
+    const issue = validated.error.issues[0];
+    const pathStr = issue?.path?.length ? ` [${issue.path.join(".")}]` : "";
+    throw new Error(`模型输出结构不符合契约${pathStr}: ${issue?.message ?? "校验未通过"}`);
   }
 
   return validated.data;

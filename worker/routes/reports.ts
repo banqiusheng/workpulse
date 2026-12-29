@@ -702,35 +702,97 @@ reportRoutes.post("/weekly", async (c) => {
 reportRoutes.get("/history", async (c) => {
   const user = c.get("user");
   const queryUserId = c.req.query("userId");
-  const targetUserId =
-    queryUserId && user.systemRole === "admin" ? queryUserId : user.id;
+  const rawLimit = Number(c.req.query("limit") ?? 30);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 30;
 
-  const [dailyRes, weeklyRes] = await Promise.all([
-    c.env.DB.prepare(
-      `SELECT r.*, u.name AS user_name, u.job_title AS user_job_title
-       FROM daily_reports r
-       JOIN users u ON u.id = r.user_id
-       WHERE r.user_id = ?
-       ORDER BY r.report_date DESC LIMIT 20`
-    )
-      .bind(targetUserId)
-      .all<Record<string, unknown>>(),
-    c.env.DB.prepare(
-      `SELECT w.*, u.name AS user_name, u.job_title AS user_job_title
-       FROM weekly_reports w
-       JOIN users u ON u.id = w.user_id
-       WHERE w.user_id = ?
-       ORDER BY w.week_key DESC LIMIT 10`
-    )
-      .bind(targetUserId)
-      .all<Record<string, unknown>>(),
+  const isAllTeam = queryUserId === "all" && user.systemRole === "admin";
+  const targetUserId =
+    queryUserId && queryUserId !== "all" && user.systemRole === "admin"
+      ? queryUserId
+      : user.id;
+
+  const dailyStmt = isAllTeam
+    ? c.env.DB.prepare(
+        `SELECT r.*, u.name AS user_name, u.job_title AS user_job_title
+         FROM daily_reports r
+         JOIN users u ON u.id = r.user_id
+         ORDER BY r.report_date DESC, r.updated_at DESC LIMIT ?`
+      ).bind(limit)
+    : c.env.DB.prepare(
+        `SELECT r.*, u.name AS user_name, u.job_title AS user_job_title
+         FROM daily_reports r
+         JOIN users u ON u.id = r.user_id
+         WHERE r.user_id = ?
+         ORDER BY r.report_date DESC, r.updated_at DESC LIMIT ?`
+      ).bind(targetUserId, limit);
+
+  const weeklyStmt = isAllTeam
+    ? c.env.DB.prepare(
+        `SELECT w.*, u.name AS user_name, u.job_title AS user_job_title
+         FROM weekly_reports w
+         JOIN users u ON u.id = w.user_id
+         ORDER BY w.week_key DESC, w.updated_at DESC LIMIT ?`
+      ).bind(Math.min(limit, 30))
+    : c.env.DB.prepare(
+        `SELECT w.*, u.name AS user_name, u.job_title AS user_job_title
+         FROM weekly_reports w
+         JOIN users u ON u.id = w.user_id
+         WHERE w.user_id = ?
+         ORDER BY w.week_key DESC, w.updated_at DESC LIMIT ?`
+      ).bind(targetUserId, Math.min(limit, 20));
+
+  const [dailyRes, weeklyRes] = await c.env.DB.batch<Record<string, unknown>>([
+    dailyStmt,
+    weeklyStmt,
   ]);
 
-  const dailyList = await Promise.all(
-    (dailyRes.results ?? []).map(async (row) => {
-      const logs = await fetchRoutedLogsForReport(c.env.DB, "daily", String(row.id));
-      return serializeDailyReportRow(row, logs, user.systemRole);
-    })
+  const dailyRows = dailyRes.results ?? [];
+  const logsByReportId = new Map<string, ProjectProgressLog[]>();
+
+  if (dailyRows.length > 0) {
+    const ids = dailyRows.map((r) => String(r.id));
+    const ph = ids.map(() => "?").join(",");
+    const logsRes = await c.env.DB.prepare(
+      `SELECT l.*, u.name AS user_name, p.name AS project_name,
+              ms.title AS milestone_title, d.title AS deliverable_title
+       FROM project_progress_logs l
+       JOIN users u ON u.id = l.user_id
+       LEFT JOIN projects p ON p.id = l.project_id
+       LEFT JOIN project_milestones ms ON ms.id = l.milestone_id
+       LEFT JOIN member_deliverables d ON d.id = l.deliverable_id
+       WHERE l.source_type = 'daily' AND l.source_report_id IN (${ph})
+       ORDER BY l.created_at ASC`
+    )
+      .bind(...ids)
+      .all<Record<string, unknown>>();
+
+    for (const l of logsRes.results ?? []) {
+      const rid = String(l.source_report_id ?? "");
+      const arr = logsByReportId.get(rid) ?? [];
+      arr.push({
+        id: String(l.id),
+        sourceType: l.source_type as ProjectProgressLog["sourceType"],
+        sourceReportId: rid || null,
+        userId: String(l.user_id),
+        userName: String(l.user_name),
+        logDate: String(l.log_date),
+        projectId: l.project_id ? String(l.project_id) : null,
+        projectName: l.project_name ? String(l.project_name) : null,
+        milestoneId: l.milestone_id ? String(l.milestone_id) : null,
+        milestoneTitle: l.milestone_title ? String(l.milestone_title) : null,
+        deliverableId: l.deliverable_id ? String(l.deliverable_id) : null,
+        deliverableTitle: l.deliverable_title ? String(l.deliverable_title) : null,
+        extractedWork: String(l.extracted_work),
+        impactNote: String(l.impact_note ?? ""),
+        blockerNote: l.blocker_note ? String(l.blocker_note) : null,
+        createdAt: String(l.created_at),
+      });
+      logsByReportId.set(rid, arr);
+    }
+  }
+
+  const dailyList = dailyRows.map((row) =>
+    serializeDailyReportRow(row, logsByReportId.get(String(row.id)) ?? [], user.systemRole)
   );
 
   const weeklyList = (weeklyRes.results ?? []).map((row) =>

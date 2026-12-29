@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
-import { Award, Compass, History, Sparkles, Target, TrendingUp } from "lucide-react";
+import { Award, Compass, FileText, History, Sparkles, Target, TrendingUp } from "lucide-react";
 import { apiFetch, readSwrCache, writeSwrCache } from "../api";
 import { AvatarBadge, ProgressRing, RadarChart5D } from "../components/VisualPrimitives";
-import type { TeamMemberGrowthCard, UserPublic } from "../../shared/types";
+import type {
+  DailyReportView,
+  TeamMemberGrowthCard,
+  UserPublic,
+  WeeklyReportView,
+} from "../../shared/types";
 
 interface GrowthPortraitsPageProps {
   currentUser: UserPublic;
@@ -14,6 +19,11 @@ export function GrowthPortraitsPage({ currentUser }: GrowthPortraitsPageProps) {
   const [selectedUserId, setSelectedUserId] = useState<string>(currentUser.id);
   const [loading, setLoading] = useState(!cached);
   const [generating, setGenerating] = useState(false);
+  const [memberReports, setMemberReports] = useState<{
+    dailyReports: DailyReportView[];
+    weeklyReports: WeeklyReportView[];
+  } | null>(null);
+  const [loadingReports, setLoadingReports] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -59,6 +69,20 @@ export function GrowthPortraitsPage({ currentUser }: GrowthPortraitsPageProps) {
   const canGenerateForSelected =
     activeCard &&
     (currentUser.systemRole === "admin" || currentUser.id === activeCard.user.id);
+
+  useEffect(() => {
+    if (!activeCard || !canGenerateForSelected) {
+      setMemberReports(null);
+      return;
+    }
+    setLoadingReports(true);
+    apiFetch<{ dailyReports: DailyReportView[]; weeklyReports: WeeklyReportView[] }>(
+      `/api/reports/history?userId=${encodeURIComponent(activeCard.user.id)}&limit=15`
+    )
+      .then((res) => setMemberReports(res))
+      .catch(() => setMemberReports(null))
+      .finally(() => setLoadingReports(false));
+  }, [activeCard?.user.id, canGenerateForSelected]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -361,6 +385,88 @@ export function GrowthPortraitsPage({ currentUser }: GrowthPortraitsPageProps) {
                       </div>
                     ))}
                   </div>
+                </section>
+              )}
+
+              {/* 近期原始日报与周报原文台账（管理员或本人可直接核阅每一篇一手原文） */}
+              {canGenerateForSelected && (
+                <section className="bento-card">
+                  <div className="section-head">
+                    <h3 className="section-title">
+                      <FileText size={18} />
+                      <span>{activeCard.user.name} 近期提交的原始日报与周报原文</span>
+                    </h3>
+                    <span className="badge badge-neutral num">
+                      最近 {memberReports?.dailyReports.length ?? 0} 篇日报 ·{" "}
+                      {memberReports?.weeklyReports.length ?? 0} 篇周报
+                    </span>
+                  </div>
+
+                  {loadingReports ? (
+                    <div className="sand-well" style={{ fontSize: 13.5, color: "var(--ink-secondary)" }}>
+                      正在读取原始日报记录...
+                    </div>
+                  ) : !memberReports ||
+                    (memberReports.dailyReports.length === 0 &&
+                      memberReports.weeklyReports.length === 0) ? (
+                    <div className="sand-well" style={{ fontSize: 13.5, color: "var(--ink-secondary)" }}>
+                      暂未提交过日报或周报记录。
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      {memberReports.dailyReports.map((rep) => (
+                        <div key={rep.id} className="sand-well" style={{ padding: "12px 15px" }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 8,
+                              marginBottom: 6,
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                              <span className="badge badge-charcoal num">{rep.reportDate}</span>
+                              <span className="badge badge-neutral num">原始日报 v{rep.version}</span>
+                              {rep.employeeFeedback && (
+                                <span className="badge badge-ok">
+                                  {rep.employeeFeedback.alignmentLabel}
+                                </span>
+                              )}
+                            </div>
+                            <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                              提交于 {rep.submittedAt.replace("T", " ").slice(0, 16)}
+                            </span>
+                          </div>
+                          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.65 }}>
+                            {rep.rawContent}
+                          </p>
+                          {rep.clarificationAnswer && (
+                            <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--warn-fg)" }}>
+                              补充说明：{rep.clarificationAnswer}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+
+                      {memberReports.weeklyReports.map((wk) => (
+                        <div key={wk.id} className="sand-well" style={{ padding: "12px 15px" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                            <span className="badge badge-charcoal num">
+                              原始周报 · {wk.weekKey} (v{wk.version})
+                            </span>
+                            <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                              {wk.weekStartDate} ~ {wk.weekEndDate}
+                            </span>
+                          </div>
+                          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.65 }}>
+                            {wk.summaryContent}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
               )}
             </>

@@ -218,42 +218,50 @@ export async function precheckDailyReport(params: {
 // ============================================================================
 
 const ReportEvaluationSchema = z.object({
-  routedItems: z.array(
-    z.object({
-      projectId: z.string().nullable().default(null),
-      milestoneId: z.string().nullable().default(null),
-      deliverableId: z.string().nullable().default(null),
-      extractedWork: z.string().min(1),
-      impactNote: z.string().default(""),
-      blockerNote: z.string().nullable().default(null),
-      updatedDeliverableAiProgress: z.number().min(0).max(90).nullable().optional(),
-      suggestedDeliverableStatus: z
-        .enum(["pending", "in_progress", "ready_for_review"])
-        .nullable()
-        .optional(),
-    })
-  ),
+  routedItems: z
+    .array(
+      z.object({
+        projectId: z.string().nullable().default(null),
+        milestoneId: z.string().nullable().default(null),
+        deliverableId: z.string().nullable().default(null),
+        extractedWork: z.string().min(1),
+        impactNote: z.string().default(""),
+        blockerNote: z.string().nullable().default(null),
+        updatedDeliverableAiProgress: z.number().min(0).max(90).nullable().optional(),
+        suggestedDeliverableStatus: z
+          .enum(["pending", "in_progress", "ready_for_review"])
+          .catch("in_progress")
+          .nullable()
+          .optional(),
+      })
+    )
+    .default([]),
   employeeFeedback: z.object({
-    alignmentLabel: z.enum([
-      "符合项目预期",
-      "基本符合（含日常/临时支撑）",
-      "偏离当前阶段重点",
-      "信息待细化",
-    ]),
-    summary: z.string().min(1),
+    alignmentLabel: z
+      .enum([
+        "符合项目预期",
+        "基本符合（含日常/临时支撑）",
+        "偏离当前阶段重点",
+        "信息待细化",
+      ])
+      .catch("基本符合（含日常/临时支撑）"),
+    summary: z.string().default("已完成今日工作记录梳理。"),
     workStructuring: z.array(z.string()).default([]),
     recognizedProgress: z.array(z.string()).default([]),
-    courseCorrection: z.string().optional(),
-    gentleReminder: z.string().optional(),
-    nextSteps: z.array(z.string()).min(1).max(4),
-    growthAdvice: z.string().optional(),
+    courseCorrection: z.string().nullable().optional().transform((v) => v ?? undefined),
+    gentleReminder: z.string().nullable().optional().transform((v) => v ?? undefined),
+    nextSteps: z
+      .array(z.string())
+      .default(["继续按计划推进当前负责的核心交付事项"])
+      .transform((arr) => (arr.length > 0 ? arr.slice(0, 5) : ["继续按计划推进当前负责的核心交付事项"])),
+    growthAdvice: z.string().nullable().optional().transform((v) => v ?? undefined),
   }),
   managerEval: z.object({
-    signal: z.enum(["aligned", "drifting", "at_risk", "low_info"]),
-    headline: z.string().min(1),
+    signal: z.enum(["aligned", "drifting", "at_risk", "low_info"]).catch("aligned"),
+    headline: z.string().default("工作推进正常"),
     riskFlags: z.array(z.string()).default([]),
-    focusRatioEstimate: z.number().min(0).max(100).default(80),
-    recommendedManagerAction: z.string().optional(),
+    focusRatioEstimate: z.number().min(0).max(100).catch(80),
+    recommendedManagerAction: z.string().nullable().optional().transform((v) => v ?? undefined),
   }),
 });
 
@@ -356,7 +364,39 @@ export async function evaluateReportAndSyncProjects(params: {
 - headline：25 字以内直白管理判断。
 - riskFlags：具体风险标签（如连续多日卡点、主线未推进、表述空泛）。
 - focusRatioEstimate：0~100 主线精力占比估算。
-- recommendedManagerAction：管理员是否需介入支持或对齐。`;
+- recommendedManagerAction：管理员是否需介入支持或对齐。
+
+严格仅输出如下 JSON 对象（顶层与子字段英文键名必须精确一致）：
+{
+  "routedItems": [
+    {
+      "projectId": "匹配的项目ID或null",
+      "milestoneId": "匹配的里程碑ID或null",
+      "deliverableId": "匹配的交付项ID或null",
+      "extractedWork": "提炼的具体推进事项",
+      "impactNote": "产出价值或影响说明",
+      "blockerNote": null,
+      "updatedDeliverableAiProgress": 35,
+      "suggestedDeliverableStatus": "in_progress"
+    }
+  ],
+  "employeeFeedback": {
+    "alignmentLabel": "基本符合（含日常/临时支撑）",
+    "summary": "总体评价今日工作与职责契合度",
+    "workStructuring": ["价值产出点1", "价值产出点2"],
+    "recognizedProgress": ["已确认推进的节点"],
+    "courseCorrection": "针对负责事项的方向校准建议",
+    "nextSteps": ["明日关键推进动作1", "动作2"],
+    "growthAdvice": "可落地的个人工作方法或能力成长建议"
+  },
+  "managerEval": {
+    "signal": "aligned",
+    "headline": "25字以内管理诊断结论",
+    "riskFlags": [],
+    "focusRatioEstimate": 80,
+    "recommendedManagerAction": "无需额外介入或具体建议"
+  }
+}`;
 
   const userPrompt = JSON.stringify(
     {
@@ -771,7 +811,15 @@ export async function generateWeeklyDraftFromDaily(params: {
 1) summaryContent：按项目分点汇总本周实际完成的核心产出，并将本周会议中与他相关的关键决议/评审结论自然归并进去；
 2) reflectionAndBlockers：提炼本周暴露过的卡点、需协调事项或工作方式改进复盘；
 3) nextWeekPlan：结合未完结的 P0/P1 核心交付项与会议定下的下一步动作，拟定下周重点计划（2~4 条）；
-4) untouchedDeliverableReminders：列出手头 P0/P1 基线中本周暂未触及的事项名称。`;
+4) untouchedDeliverableReminders：列出手头 P0/P1 基线中本周暂未触及的事项名称。
+
+严格输出如下 JSON 对象（键名必须完全一致）：
+{
+  "summaryContent": "按项目分点的本周核心产出总结",
+  "reflectionAndBlockers": "卡点复盘与需协调事项",
+  "nextWeekPlan": "下周重点推进计划",
+  "untouchedDeliverableReminders": ["暂未触及的交付项名称"]
+}`;
 
   return callStructuredLlm({
     env,
@@ -1073,7 +1121,38 @@ export async function ingestAndMergeMeeting(params: {
   - expectedOutcome（具体交付标准）
   - priority（"P0" | "P1" | "P2"）
   - dueDate（根据会议日期 ${meetingDate} 推算出的 YYYY-MM-DD 截止日；若会上完全没提期限则设为 null 交由负责人指定）
-  - originalQuote（摘录会议中拍板该事项的一句关键原话，方便甘特图溯源防扯皮）。`;
+  - originalQuote（摘录会议中拍板该事项的一句关键原话，方便甘特图溯源防扯皮）。
+
+严格仅输出如下 JSON 对象（英文键名必须精确一致）：
+{
+  "executiveOverview": "会议核心拍板结论综述",
+  "attendeeNames": ["参会人1", "参会人2"],
+  "projectDecisions": [
+    {
+      "projectId": "真实项目ID或null",
+      "projectName": "项目名称",
+      "deliverableId": null,
+      "ownerUserId": "真实用户ID或null",
+      "ownerName": "负责人姓名",
+      "decisionAndProgress": "拍板结论或确认进展",
+      "nextAction": "下一步动作",
+      "updatedDeliverableAiProgress": null
+    }
+  ],
+  "actionItems": [
+    {
+      "projectId": "真实项目ID或null",
+      "ownerUserId": "真实用户ID或null",
+      "ownerRawName": "会上提到的称呼或待指派",
+      "title": "待办交付事项名称",
+      "expectedOutcome": "具体交付验收标准",
+      "priority": "P1",
+      "dueDate": "YYYY-MM-DD或null",
+      "originalQuote": "会议拍板关键原话摘录"
+    }
+  ],
+  "weeklyMergeDigest": ["可并入周报的会议决议摘要1"]
+}`;
 
   const parsed = await callStructuredLlm({
     env,

@@ -19,6 +19,7 @@ import { apiFetch, readSwrCache, writeSwrCache } from "../api";
 import { AvatarBadge, ProgressRing } from "../components/VisualPrimitives";
 import { PersonGanttBoard } from "../components/PersonGanttBoard";
 import type {
+  DailyReportView,
   DecomposedBaselineDraft,
   MemberDeliverable,
   ProjectMemberInfo,
@@ -44,6 +45,7 @@ interface ProjectDetailPayload {
   milestones: ProjectMilestone[];
   deliverables: MemberDeliverable[];
   progressLogs: ProjectProgressLog[];
+  memberDailyReports?: DailyReportView[];
 }
 
 interface GanttOverviewPayload {
@@ -758,6 +760,41 @@ export function ProjectsPage({
             </div>
           )}
 
+          {detail &&
+            detail.progressLogs.some(
+              (l) => l.deliverableId === calibrateTarget.id && l.rawReportContent
+            ) && (
+              <details className="sand-well" style={{ marginBottom: 14, fontSize: 13.5 }}>
+                <summary style={{ cursor: "pointer", fontWeight: 700, color: "var(--terra)" }}>
+                  查看关联的员工原始日报全文
+                </summary>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+                  {detail.progressLogs
+                    .filter((l) => l.deliverableId === calibrateTarget.id && l.rawReportContent)
+                    .slice(0, 5)
+                    .map((l) => (
+                      <div
+                        key={l.id}
+                        style={{
+                          background: "var(--surface)",
+                          borderRadius: 10,
+                          padding: "8px 11px",
+                          border: "1px solid var(--hairline)",
+                        }}
+                      >
+                        <div className="num" style={{ fontSize: 12, color: "var(--ink-muted)", marginBottom: 4 }}>
+                          {l.logDate} · {l.userName}
+                          {l.reportVersion ? ` · v${l.reportVersion}` : ""}
+                        </div>
+                        <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.55 }}>
+                          {l.rawReportContent}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </details>
+            )}
+
           {allowEdit ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div className="two-col-grid">
@@ -1225,7 +1262,9 @@ export function ProjectsPage({
                 }}
               >
                 <Clock size={15} />
-                <span className="num">进展归集流水 ({detail.progressLogs.length})</span>
+                <span className="num">
+                  进展流水与原始日报 ({detail.progressLogs.length + (detail.memberDailyReports?.length ?? 0)})
+                </span>
               </button>
             </div>
 
@@ -1603,51 +1642,147 @@ export function ProjectsPage({
               </div>
             </section>
           ) : (
-            /* 项目每日进展归集流水（日报 + 周报 + 会议归并） */
-            <section className="bento-card">
-              <h2 className="section-title" style={{ marginBottom: 14 }}>
-                <Clock size={18} />
-                <span>项目进展归集时间线（自动汇聚日报、周报与会议决议）</span>
-              </h2>
-              {detail.progressLogs.length === 0 ? (
-                <div className="sand-well" style={{ color: "var(--ink-secondary)", fontSize: 14 }}>
-                  暂无进展记录。团队成员提交日报、周报或导入会议纪要后，涉及本项目的动态将自动汇聚于此。
-                </div>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  {detail.progressLogs.map((log) => (
-                    <div key={log.id} className="sand-well" style={{ padding: "12px 15px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 4 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <AvatarBadge name={log.userName} size={26} />
-                          <strong style={{ fontSize: 14 }}>{log.userName}</strong>
-                          <span className="badge badge-neutral">
-                            {log.sourceLabel ||
-                              (log.sourceType === "daily"
-                                ? "日报归集"
-                                : log.sourceType === "weekly"
-                                  ? "周报归集"
-                                  : "人工校准")}
-                          </span>
-                          {log.deliverableTitle && (
-                            <span className="badge badge-charcoal">{log.deliverableTitle}</span>
-                          )}
+            /* 项目每日进展归集流水 + 项目成员原始日报全文 */
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <section className="bento-card">
+                <h2 className="section-title" style={{ marginBottom: 12 }}>
+                  <Clock size={18} />
+                  <span>
+                    {currentUser.systemRole === "admin"
+                      ? "本项目成员近期提交的原始日报全文"
+                      : "我提交的近期原始日报全文"}
+                  </span>
+                </h2>
+                {!detail.memberDailyReports || detail.memberDailyReports.length === 0 ? (
+                  <div className="sand-well" style={{ color: "var(--ink-secondary)", fontSize: 14 }}>
+                    暂无项目成员提交的原始日报记录。
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {detail.memberDailyReports.map((rep) => (
+                      <div key={rep.id} className="sand-well" style={{ padding: "12px 15px" }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 8,
+                            marginBottom: 6,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <AvatarBadge name={rep.userName || "员"} size={26} />
+                            <strong style={{ fontSize: 14 }}>{rep.userName}</strong>
+                            <span className="badge badge-charcoal num">{rep.reportDate}</span>
+                            <span className="badge badge-neutral num">原始日报 v{rep.version}</span>
+                            {rep.aiStatus === "failed" && (
+                              <span className="badge badge-warn">待重新触发 AI 归集</span>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                              {rep.submittedAt.replace("T", " ").slice(0, 16)}
+                            </span>
+                            {rep.aiStatus === "failed" && (
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                style={{ minHeight: 28, padding: "2px 10px", fontSize: 12 }}
+                                onClick={async () => {
+                                  await apiFetch(`/api/reports/daily/${rep.id}/retry-ai`, {
+                                    method: "POST",
+                                  });
+                                  setToast("已完成 AI 重新梳理并写入甘特看板流水");
+                                  await loadProjectDetail(detail.project.id, true);
+                                }}
+                              >
+                                <RefreshCw size={12} />
+                                <span>重新梳理归集</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <span className="num" style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
-                          {log.logDate}
-                        </span>
+                        <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.65 }}>
+                          {rep.rawContent}
+                        </p>
                       </div>
-                      <div style={{ fontSize: 14.5, fontWeight: 600 }}>{log.extractedWork}</div>
-                      {log.impactNote && (
-                        <div style={{ fontSize: 13, color: "var(--ink-secondary)", marginTop: 2 }}>
-                          {log.impactNote}
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="bento-card">
+                <h2 className="section-title" style={{ marginBottom: 14 }}>
+                  <Sparkles size={18} color="var(--terra)" />
+                  <span>AI 分拣项目进展时间线（自动汇聚日报、周报与会议决议）</span>
+                </h2>
+                {detail.progressLogs.length === 0 ? (
+                  <div className="sand-well" style={{ color: "var(--ink-secondary)", fontSize: 14 }}>
+                    暂无已归集到本项目的结构化进展流水。
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {detail.progressLogs.map((log) => (
+                      <div key={log.id} className="sand-well" style={{ padding: "12px 15px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 4 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <AvatarBadge name={log.userName} size={26} />
+                            <strong style={{ fontSize: 14 }}>{log.userName}</strong>
+                            <span className="badge badge-neutral">
+                              {log.sourceLabel ||
+                                (log.sourceType === "daily"
+                                  ? "日报归集"
+                                  : log.sourceType === "weekly"
+                                    ? "周报归集"
+                                    : "人工校准")}
+                            </span>
+                            {log.deliverableTitle && (
+                              <span className="badge badge-charcoal">{log.deliverableTitle}</span>
+                            )}
+                          </div>
+                          <span className="num" style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
+                            {log.logDate}
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+                        <div style={{ fontSize: 14.5, fontWeight: 600 }}>{log.extractedWork}</div>
+                        {log.impactNote && (
+                          <div style={{ fontSize: 13, color: "var(--ink-secondary)", marginTop: 2 }}>
+                            {log.impactNote}
+                          </div>
+                        )}
+                        {log.rawReportContent && (
+                          <details style={{ marginTop: 8, fontSize: 13 }}>
+                            <summary
+                              style={{
+                                cursor: "pointer",
+                                fontWeight: 700,
+                                color: "var(--terra)",
+                              }}
+                            >
+                              展开查看关联原始汇报全文{log.reportVersion ? ` (v${log.reportVersion})` : ""}
+                            </summary>
+                            <div
+                              style={{
+                                marginTop: 6,
+                                background: "var(--surface)",
+                                borderRadius: 10,
+                                padding: "9px 12px",
+                                whiteSpace: "pre-wrap",
+                                lineHeight: 1.6,
+                                border: "1px solid var(--hairline)",
+                              }}
+                            >
+                              {log.rawReportContent}
+                            </div>
+                          </details>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
           )}
         </>
       )}

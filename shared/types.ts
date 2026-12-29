@@ -160,6 +160,8 @@ export interface ProjectProgressLog {
   extractedWork: string;
   impactNote: string;
   blockerNote: string | null;
+  rawReportContent?: string | null;
+  reportVersion?: number | null;
   createdAt: string;
 }
 

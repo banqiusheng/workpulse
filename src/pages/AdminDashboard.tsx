@@ -71,8 +71,12 @@ function signalMeta(sig?: AlignmentSignal) {
 export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
   const cached = readSwrCache<AdminDashboardPayload>("admin_dash_today");
   const [selectedDate, setSelectedDate] = useState<string>(cached?.date ?? "");
-  const [streamMode, setStreamMode] = useState<"daily" | "weekly">("daily");
+  const [streamMode, setStreamMode] = useState<"daily" | "history_all" | "weekly">("daily");
   const [data, setData] = useState<AdminDashboardPayload | null>(cached);
+  const [historyDaily, setHistoryDaily] = useState<DailyReportView[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [memberFilter, setMemberFilter] = useState<string>("all");
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(!cached);
   const [pushing, setPushing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +101,37 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
   useEffect(() => {
     void loadDashboard();
   }, []);
+
+  async function loadAllHistory() {
+    setHistoryLoading(true);
+    try {
+      const res = await apiFetch<{ dailyReports: DailyReportView[] }>(
+        "/api/reports/history?userId=all&limit=60"
+      );
+      setHistoryDaily(res.dailyReports);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "加载历史原始日报台账失败");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  async function handleAdminRetryAi(reportId: string) {
+    setRetryingId(reportId);
+    setError(null);
+    try {
+      await apiFetch(`/api/reports/daily/${reportId}/retry-ai`, { method: "POST" });
+      setToast("已完成 AI 重新梳理并同步更新项目甘特图");
+      await loadDashboard(data?.date);
+      if (streamMode === "history_all") {
+        await loadAllHistory();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "重新评估失败");
+    } finally {
+      setRetryingId(null);
+    }
+  }
 
   async function handleMarkMemberExempt(userId: string, userName: string, exempt: boolean) {
     if (!data) return;
@@ -416,14 +451,24 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                 <h2 className="section-title">管理双视角审阅流（风险与偏离项自动置顶）</h2>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <div className="seg-bar">
                   <button
                     type="button"
                     className={`seg-btn ${streamMode === "daily" ? "active" : ""}`}
                     onClick={() => setStreamMode("daily")}
                   >
-                    <span className="num">当日日报 ({data.dailyReports.length})</span>
+                    <span className="num">当日原始日报 ({data.dailyReports.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${streamMode === "history_all" ? "active" : ""}`}
+                    onClick={() => {
+                      setStreamMode("history_all");
+                      void loadAllHistory();
+                    }}
+                  >
+                    <span>全员历史原始日报台账</span>
                   </button>
                   <button
                     type="button"
@@ -438,21 +483,69 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                   type="button"
                   className="btn-ghost"
                   aria-label="刷新审阅流"
-                  onClick={() => void loadDashboard(data.date)}
+                  onClick={() => {
+                    void loadDashboard(data.date);
+                    if (streamMode === "history_all") void loadAllHistory();
+                  }}
                 >
                   <RefreshCw size={15} />
                 </button>
               </div>
             </div>
 
-            {streamMode === "daily" ? (
-              data.dailyReports.length === 0 ? (
+            {streamMode === "history_all" && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 10,
+                  flexWrap: "wrap",
+                  marginBottom: 12,
+                }}
+              >
+                <span style={{ fontSize: 13, color: "var(--ink-secondary)" }}>
+                  按日期倒序展示全团队已提交的一手原始日报全文（不限单日，最多展示近 60 篇）：
+                </span>
+                <select
+                  aria-label="按成员筛选原始日报"
+                  className="select-control"
+                  style={{ width: 190, padding: "6px 10px" }}
+                  value={memberFilter}
+                  onChange={(e) => setMemberFilter(e.target.value)}
+                >
+                  <option value="all">全部成员 ({historyDaily.length} 篇)</option>
+                  {Array.from(
+                    new Map(historyDaily.map((r) => [r.userId, r.userName || "成员"])).entries()
+                  ).map(([uid, uname]) => (
+                    <option key={uid} value={uid}>
+                      {uname}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {streamMode === "daily" || streamMode === "history_all" ? (
+              streamMode === "history_all" && historyLoading ? (
                 <div className="sand-well" style={{ color: "var(--ink-secondary)", fontSize: 14 }}>
-                  所选日期（{data.date}）暂无已提交的日报。
+                  正在读取全员历史原始日报台账...
+                </div>
+              ) : (streamMode === "daily"
+                  ? data.dailyReports
+                  : historyDaily.filter((r) => memberFilter === "all" || r.userId === memberFilter)
+                ).length === 0 ? (
+                <div className="sand-well" style={{ color: "var(--ink-secondary)", fontSize: 14 }}>
+                  {streamMode === "daily"
+                    ? `所选日期（${data.date}）暂无已提交的日报；您也可以点击上方「全员历史原始日报台账」跨日期查阅所有已交日报。`
+                    : "暂无符合筛选条件的原始日报记录。"}
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                  {data.dailyReports.map((rep) => {
+                  {(streamMode === "daily"
+                    ? data.dailyReports
+                    : historyDaily.filter((r) => memberFilter === "all" || r.userId === memberFilter)
+                  ).map((rep) => {
                     const sm = signalMeta(rep.managerEval?.signal);
                     return (
                       <article
@@ -463,12 +556,16 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                             <strong style={{ fontSize: 16 }}>{rep.userName}</strong>
+                            <span className="badge badge-charcoal num">{rep.reportDate}</span>
                             {rep.userJobTitle && (
                               <span className="badge badge-neutral">{rep.userJobTitle}</span>
                             )}
                             <span className="badge badge-neutral num">
-                              v{rep.version}
+                              原始日报 v{rep.version}
                               {rep.isBackfill ? " · 补交" : ""}
+                            </span>
+                            <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                              提交于 {rep.submittedAt.replace("T", " ").slice(0, 16)}
                             </span>
                           </div>
 
@@ -478,56 +575,36 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                                 主线聚焦度 {rep.managerEval.focusRatioEstimate}%
                               </span>
                             )}
-                            <span className={sm.cls}>{sm.label}</span>
+                            {rep.aiStatus === "failed" ? (
+                              <span className="badge badge-warn">原文已存档 · 待重新梳理</span>
+                            ) : (
+                              <span className={sm.cls}>{sm.label}</span>
+                            )}
                           </div>
                         </div>
 
-                        {rep.managerEval && (
-                          <div
-                            style={{
-                              background: "var(--surface)",
-                              borderRadius: 11,
-                              padding: "10px 13px",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 6,
-                            }}
-                          >
-                            <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 14 }}>
-                              <AlertTriangle size={15} color="var(--terra)" />
-                              <span>管理私密诊断：{rep.managerEval.headline}</span>
-                            </div>
-                            {rep.managerEval.riskFlags.length > 0 && (
-                              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                                {rep.managerEval.riskFlags.map((rf, idx) => (
-                                  <span key={idx} className="badge badge-warn">
-                                    {rf}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                            {rep.managerEval.recommendedManagerAction && (
-                              <div style={{ fontSize: 13, color: "var(--ink-secondary)" }}>
-                                建议管理动作：{rep.managerEval.recommendedManagerAction}
-                              </div>
-                            )}
+                        {/* 第一顺位醒目展示：员工一字未改的原始日报全文 */}
+                        <div
+                          style={{
+                            background: "var(--surface)",
+                            borderRadius: 11,
+                            padding: 13,
+                            border: "1px solid var(--hairline)",
+                          }}
+                        >
+                          <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--terra)", marginBottom: 6 }}>
+                            员工提交的原始日报全文
                           </div>
-                        )}
-
-                        <div className="two-col-grid">
-                          <div style={{ background: "var(--surface)", borderRadius: 11, padding: 13 }}>
-                            <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink-muted)", marginBottom: 6 }}>
-                              员工汇报原文 & 分拣归属
-                            </div>
-                            <p style={{ margin: "0 0 10px", whiteSpace: "pre-wrap", fontSize: 14 }}>
-                              {rep.rawContent}
+                          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14.5, lineHeight: 1.65 }}>
+                            {rep.rawContent}
+                          </p>
+                          {rep.clarificationAnswer && (
+                            <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--warn-fg)" }}>
+                              员工补充说明：{rep.clarificationAnswer}
                             </p>
-                            {rep.clarificationAnswer && (
-                              <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--warn-fg)" }}>
-                                补充说明：{rep.clarificationAnswer}
-                              </p>
-                            )}
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          )}
+                          {rep.routedItems.length > 0 && (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
                               {rep.routedItems.map((it) => (
                                 <span key={it.id} className="badge badge-neutral">
                                   {it.projectName || "日常事务"}
@@ -535,11 +612,60 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                                 </span>
                               ))}
                             </div>
+                          )}
+                        </div>
+
+                        <div className="two-col-grid">
+                          <div style={{ background: "var(--surface)", borderRadius: 11, padding: 13 }}>
+                            <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink-muted)", marginBottom: 6 }}>
+                              管理私密风险诊断（仅管理员可见）
+                            </div>
+                            {rep.managerEval ? (
+                              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 14 }}>
+                                  <AlertTriangle size={15} color="var(--terra)" />
+                                  <span>{rep.managerEval.headline}</span>
+                                </div>
+                                {rep.managerEval.riskFlags.length > 0 && (
+                                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                    {rep.managerEval.riskFlags.map((rf, idx) => (
+                                      <span key={idx} className="badge badge-warn">
+                                        {rf}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                {rep.managerEval.recommendedManagerAction && (
+                                  <div style={{ fontSize: 13, color: "var(--ink-secondary)" }}>
+                                    建议管理动作：{rep.managerEval.recommendedManagerAction}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                                <span style={{ fontSize: 13, color: "var(--ink-muted)" }}>
+                                  {rep.aiStatus === "failed"
+                                    ? `AI 梳理未完成（${rep.aiError || "可点击右侧重评"}）`
+                                    : "AI 梳理处理中"}
+                                </span>
+                                {rep.aiStatus === "failed" && (
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    disabled={retryingId === rep.id}
+                                    onClick={() => void handleAdminRetryAi(rep.id)}
+                                  >
+                                    <RefreshCw size={13} />
+                                    <span>{retryingId === rep.id ? "重评中..." : "重新触发 AI 梳理"}</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           <div style={{ background: "var(--surface)", borderRadius: 11, padding: 13 }}>
                             <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink-muted)", marginBottom: 6 }}>
-                              展示给员工本人的建设性反馈与下一步指令
+                              展示给员工本人的建设性反馈与下一步建议
                             </div>
                             {rep.employeeFeedback ? (
                               <>
@@ -554,7 +680,7 @@ export function AdminDashboard({ onNavigate }: AdminDashboardProps) {
                               </>
                             ) : (
                               <span style={{ fontSize: 13, color: "var(--ink-muted)" }}>
-                                {rep.aiStatus === "failed" ? `AI 评估未完成：${rep.aiError}` : "评估处理中"}
+                                待完成 AI 梳理后生成
                               </span>
                             )}
                           </div>

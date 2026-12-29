@@ -101,6 +101,29 @@ export function TodayWorkspace({
   const [generatingDraft, setGeneratingDraft] = useState(false);
   const [submittingWeekly, setSubmittingWeekly] = useState(false);
 
+  // 个人历史原始日报与周报台账
+  const [myHistory, setMyHistory] = useState<{
+    dailyReports: DailyReportView[];
+    weeklyReports: WeeklyReportView[];
+  } | null>(null);
+  const [showMyArchive, setShowMyArchive] = useState(false);
+  const [loadingArchive, setLoadingArchive] = useState(false);
+
+  async function loadMyArchive() {
+    setLoadingArchive(true);
+    try {
+      const res = await apiFetch<{
+        dailyReports: DailyReportView[];
+        weeklyReports: WeeklyReportView[];
+      }>("/api/reports/history?limit=30");
+      setMyHistory(res);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingArchive(false);
+    }
+  }
+
   const draftStorageKey = (dt: string) => `wr_daily_draft_${currentUser.id}_${dt}`;
 
   function applyWorkspaceState(res: WorkspacePayload) {
@@ -217,6 +240,7 @@ export function TodayWorkspace({
       localStorage.removeItem(draftStorageKey(selectedDate));
       setToast("今日工作已梳理保存，并自动同步至项目甘特图");
       await loadWorkspace(selectedDate);
+      if (showMyArchive) void loadMyArchive();
     } catch (err) {
       setError(err instanceof Error ? err.message : "提交日报失败");
     } finally {
@@ -578,12 +602,41 @@ export function TodayWorkspace({
                   <div className="section-head" style={{ marginBottom: 0 }}>
                     <h2 className="section-title">
                       <Compass size={19} color="var(--terra)" strokeWidth={1.9} />
-                      <span>AI 每日梳理、方向纠偏与成长指引</span>
+                      <span>已存档原始日报与 AI 成长指引</span>
                     </h2>
                     {fb && (
                       <span className={alignmentBadgeClass(fb.alignmentLabel)}>
                         {fb.alignmentLabel}
                       </span>
+                    )}
+                  </div>
+
+                  {/* 只读原始日报存档卡：让提交人清晰确认原文已原封不动落库 */}
+                  <div className="sand-well">
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                        flexWrap: "wrap",
+                        marginBottom: 6,
+                      }}
+                    >
+                      <strong style={{ fontSize: 13, color: "var(--terra)" }}>
+                        原始日报存档（{report.reportDate} · v{report.version}）
+                      </strong>
+                      <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                        提交时间：{report.submittedAt.replace("T", " ").slice(0, 16)}
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.65 }}>
+                      {report.rawContent}
+                    </p>
+                    {report.clarificationAnswer && (
+                      <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--warn-fg)" }}>
+                        补充说明：{report.clarificationAnswer}
+                      </p>
                     )}
                   </div>
 
@@ -835,6 +888,92 @@ export function TodayWorkspace({
               )}
             </section>
           )}
+
+          {/* 历史原始日报与周报归档台账（随时查阅过往所有一手原文） */}
+          <section className="bento-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <div>
+                <h2 className="section-title" style={{ margin: 0 }}>
+                  <FileText size={18} strokeWidth={1.9} />
+                  <span>我的历史原始日报与周报台账</span>
+                </h2>
+                <p className="field-hint" style={{ margin: "2px 0 0" }}>
+                  按日期倒序查阅您提交过的全部原始汇报原文与 AI 梳理记录
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  const next = !showMyArchive;
+                  setShowMyArchive(next);
+                  if (next && !myHistory) void loadMyArchive();
+                }}
+              >
+                <span>{showMyArchive ? "收起历史台账" : "展开查看历史原始日报"}</span>
+              </button>
+            </div>
+
+            {showMyArchive && (
+              loadingArchive ? (
+                <div className="sand-well" style={{ fontSize: 13.5, color: "var(--ink-secondary)" }}>
+                  正在加载您的历史原始日报...
+                </div>
+              ) : !myHistory ||
+                (myHistory.dailyReports.length === 0 && myHistory.weeklyReports.length === 0) ? (
+                <div className="sand-well" style={{ fontSize: 13.5, color: "var(--ink-secondary)" }}>
+                  暂无已提交的历史原始日报记录。
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {myHistory.dailyReports.map((item) => {
+                    const canLoadToEdit = (data?.recent7Days ?? []).some(
+                      (c) => c.date === item.reportDate
+                    );
+                    return (
+                      <div key={item.id} className="sand-well" style={{ padding: "12px 14px" }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 8,
+                            flexWrap: "wrap",
+                            marginBottom: 6,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <span className="badge badge-charcoal num">{item.reportDate}</span>
+                            <span className="badge badge-neutral num">原始日报 v{item.version}</span>
+                            <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                              {item.submittedAt.replace("T", " ").slice(0, 16)}
+                            </span>
+                          </div>
+                          {canLoadToEdit && (
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              style={{ minHeight: 28, padding: "2px 10px", fontSize: 12.5 }}
+                              onClick={() => {
+                                setMode("daily");
+                                void loadWorkspace(item.reportDate);
+                                window.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                            >
+                              载入编辑
+                            </button>
+                          )}
+                        </div>
+                        <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.6 }}>
+                          {item.rawContent}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            )}
+          </section>
         </div>
 
         {/* 右侧辅助标尺舱 */}

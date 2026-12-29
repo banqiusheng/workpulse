@@ -1216,5 +1216,49 @@ describe("全链路 API 权限边界、幂等重交与防丢数据回归测试",
     };
     expect(dingJson.msgtype).toBe("markdown");
     expect(dingJson.markdown.text).toContain("v2");
+
+    // 7. 验证「原始日报台账与项目内原始日报溯源」正常路径及跨员工隐私隔离反例
+    const adminAllHistory = (await (
+      await app.request(
+        "http://localhost/api/reports/history?userId=all&limit=20",
+        { headers: { Cookie: adminCookie } },
+        env
+      )
+    ).json()) as {
+      dailyReports: Array<{ userId: string; rawContent: string; managerEval?: unknown }>;
+    };
+    expect(adminAllHistory.dailyReports).toHaveLength(1);
+    expect(adminAllHistory.dailyReports[0].userId).toBe(devUser.id);
+    expect(adminAllHistory.dailyReports[0].rawContent).toContain("证书批量导出流式改造");
+    expect(adminAllHistory.dailyReports[0].managerEval).toBeDefined();
+
+    // 项目详情内管理员可直接看到成员原始日报全文 + 进展流水挂载的 rawReportContent
+    const projWithRaw = (await (
+      await app.request(
+        `http://localhost/api/projects/${projectId}`,
+        { headers: { Cookie: adminCookie } },
+        env
+      )
+    ).json()) as {
+      memberDailyReports: Array<{ rawContent: string }>;
+      progressLogs: Array<{ sourceType: string; rawReportContent?: string | null }>;
+    };
+    expect(projWithRaw.memberDailyReports).toHaveLength(1);
+    expect(projWithRaw.memberDailyReports[0].rawContent).toContain("证书批量导出流式改造");
+    const dailyLog = projWithRaw.progressLogs.find((l) => l.sourceType === "daily");
+    expect(dailyLog?.rawReportContent).toContain("证书批量导出流式改造");
+
+    // 反例：普通成员尝试传 userId=all 越权读取全员原始日报时，仅返回本人记录且物理剥离 managerEval
+    const devTryAll = (await (
+      await app.request(
+        "http://localhost/api/reports/history?userId=all",
+        { headers: { Cookie: devCookie } },
+        env
+      )
+    ).json()) as {
+      dailyReports: Array<{ userId: string; managerEval?: unknown }>;
+    };
+    expect(devTryAll.dailyReports.every((r) => r.userId === devUser.id)).toBe(true);
+    expect(devTryAll.dailyReports[0].managerEval).toBeUndefined();
   });
 });
