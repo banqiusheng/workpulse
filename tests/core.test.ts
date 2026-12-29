@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { app } from "../worker/index";
+import { parseJsonFromLlmOutput } from "../worker/ai/gateway";
 import { clampAiProgress, computeEffectiveProgress, getIsoWeekInfo } from "../worker/utils";
 
 /**
@@ -119,6 +120,14 @@ describe("核心进度规则与工具函数单元测试", () => {
     expect(info.weekKey).toBe("2026-W53");
     expect(info.weekStartDate).toBe("2026-12-28");
     expect(info.weekEndDate).toBe("2027-01-03");
+  });
+
+  it("大模型 JSON 解析器兼容顶层数组与前后缀包裹文本，绝不误截断多元素数组", () => {
+    const rawArr = `[\n  { "projectId": "p1", "extractedWork": "事项A" },\n  { "projectId": null, "extractedWork": "事项B" }\n]`;
+    const parsed = parseJsonFromLlmOutput(rawArr) as Array<{ extractedWork: string }>;
+    expect(Array.isArray(parsed)).toBe(true);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[1].extractedWork).toBe("事项B");
   });
 });
 

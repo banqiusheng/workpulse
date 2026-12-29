@@ -217,7 +217,7 @@ export async function precheckDailyReport(params: {
 // 3. 日报 / 周报分拣 + 「梳理·纠偏·成长」教练反馈 + 管理双视角 + 项目联动引擎
 // ============================================================================
 
-const ReportEvaluationSchema = z.object({
+const ReportEvaluationObjectSchema = z.object({
   routedItems: z
     .array(
       z.object({
@@ -236,34 +236,63 @@ const ReportEvaluationSchema = z.object({
       })
     )
     .default([]),
-  employeeFeedback: z.object({
-    alignmentLabel: z
-      .enum([
-        "符合项目预期",
-        "基本符合（含日常/临时支撑）",
-        "偏离当前阶段重点",
-        "信息待细化",
-      ])
-      .catch("基本符合（含日常/临时支撑）"),
-    summary: z.string().default("已完成今日工作记录梳理。"),
-    workStructuring: z.array(z.string()).default([]),
-    recognizedProgress: z.array(z.string()).default([]),
-    courseCorrection: z.string().nullable().optional().transform((v) => v ?? undefined),
-    gentleReminder: z.string().nullable().optional().transform((v) => v ?? undefined),
-    nextSteps: z
-      .array(z.string())
-      .default(["继续按计划推进当前负责的核心交付事项"])
-      .transform((arr) => (arr.length > 0 ? arr.slice(0, 5) : ["继续按计划推进当前负责的核心交付事项"])),
-    growthAdvice: z.string().nullable().optional().transform((v) => v ?? undefined),
-  }),
-  managerEval: z.object({
-    signal: z.enum(["aligned", "drifting", "at_risk", "low_info"]).catch("aligned"),
-    headline: z.string().default("工作推进正常"),
-    riskFlags: z.array(z.string()).default([]),
-    focusRatioEstimate: z.number().min(0).max(100).catch(80),
-    recommendedManagerAction: z.string().nullable().optional().transform((v) => v ?? undefined),
-  }),
+  employeeFeedback: z
+    .object({
+      alignmentLabel: z
+        .enum([
+          "符合项目预期",
+          "基本符合（含日常/临时支撑）",
+          "偏离当前阶段重点",
+          "信息待细化",
+        ])
+        .catch("基本符合（含日常/临时支撑）"),
+      summary: z.string().default("已完成今日工作记录梳理与项目进度归集。"),
+      workStructuring: z.array(z.string()).default([]),
+      recognizedProgress: z.array(z.string()).default([]),
+      courseCorrection: z
+        .string()
+        .nullable()
+        .optional()
+        .transform((v) => v ?? undefined),
+      gentleReminder: z
+        .string()
+        .nullable()
+        .optional()
+        .transform((v) => v ?? undefined),
+      nextSteps: z
+        .array(z.string())
+        .default(["继续按计划推进当前负责的核心交付事项"])
+        .transform((arr) =>
+          arr.length > 0 ? arr.slice(0, 5) : ["继续按计划推进当前负责的核心交付事项"]
+        ),
+      growthAdvice: z
+        .string()
+        .nullable()
+        .optional()
+        .transform((v) => v ?? undefined),
+    })
+    .default({}),
+  managerEval: z
+    .object({
+      signal: z.enum(["aligned", "drifting", "at_risk", "low_info"]).catch("aligned"),
+      headline: z.string().default("工作推进正常"),
+      riskFlags: z.array(z.string()).default([]),
+      focusRatioEstimate: z.number().min(0).max(100).catch(80),
+      recommendedManagerAction: z
+        .string()
+        .nullable()
+        .optional()
+        .transform((v) => v ?? undefined),
+    })
+    .default({}),
 });
+
+const ReportEvaluationSchema = z.preprocess((val) => {
+  if (Array.isArray(val)) {
+    return { routedItems: val, employeeFeedback: {}, managerEval: {} };
+  }
+  return val;
+}, ReportEvaluationObjectSchema);
 
 const ProjectHealthEvalSchema = z.object({
   healthStatus: z.enum(["on_track", "at_risk", "delayed"]),
@@ -367,7 +396,7 @@ export async function evaluateReportAndSyncProjects(params: {
 - focusRatioEstimate：0~100 主线精力占比估算。
 - recommendedManagerAction：管理员是否需介入支持或对齐。
 
-严格仅输出如下 JSON 对象（顶层与子字段英文键名必须精确一致）：
+严格仅输出如下根级 JSON 对象（顶层必须是包含 routedItems、employeeFeedback、managerEval 三个键的 Object，严禁直接返回顶层数组）：
 {
   "routedItems": [
     {

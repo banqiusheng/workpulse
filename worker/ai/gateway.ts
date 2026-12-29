@@ -65,18 +65,39 @@ export async function loadLlmSettings(env: WorkerEnv): Promise<{
   };
 }
 
-function extractJsonText(rawText: string): string {
+export function parseJsonFromLlmOutput(rawText: string): unknown {
   const trimmed = rawText.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // continue to fence / bracket extraction
+  }
+
   const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch?.[1]) {
-    return fenceMatch[1].trim();
+    try {
+      return JSON.parse(fenceMatch[1].trim());
+    } catch {
+      // continue
+    }
   }
+
   const firstBrace = trimmed.indexOf("{");
-  const lastBrace = trimmed.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    return trimmed.slice(firstBrace, lastBrace + 1);
+  const firstBracket = trimmed.indexOf("[");
+  if (firstBracket !== -1 && (firstBrace === -1 || firstBracket < firstBrace)) {
+    const lastBracket = trimmed.lastIndexOf("]");
+    if (lastBracket > firstBracket) {
+      return JSON.parse(trimmed.slice(firstBracket, lastBracket + 1));
+    }
   }
-  return trimmed;
+  if (firstBrace !== -1) {
+    const lastBrace = trimmed.lastIndexOf("}");
+    if (lastBrace > firstBrace) {
+      return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1));
+    }
+  }
+
+  return JSON.parse(trimmed);
 }
 
 export async function callStructuredLlm<T>(params: {
@@ -182,7 +203,7 @@ export async function callStructuredLlm<T>(params: {
 
   let parsedJson: unknown;
   try {
-    parsedJson = JSON.parse(extractJsonText(rawOutputText));
+    parsedJson = parseJsonFromLlmOutput(rawOutputText);
   } catch {
     throw new Error(`模型返回的 JSON 格式解析失败: ${rawOutputText.slice(0, 180)}`);
   }
