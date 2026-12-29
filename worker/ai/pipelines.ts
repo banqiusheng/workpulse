@@ -280,8 +280,9 @@ export async function evaluateReportAndSyncProjects(params: {
   reportDate: string;
   userId: string;
   rawTextForAi: string;
+  executionCtx?: { waitUntil(promise: Promise<unknown>): void };
 }): Promise<void> {
-  const { env, sourceType, reportId, reportDate, userId, rawTextForAi } = params;
+  const { env, sourceType, reportId, reportDate, userId, rawTextForAi, executionCtx } = params;
   const nowIso = getNowIso();
 
   const userRow = await env.DB.prepare(
@@ -554,7 +555,15 @@ export async function evaluateReportAndSyncProjects(params: {
   await env.DB.batch(statements);
 
   for (const projectId of touchedProjectIds) {
-    await refreshProjectProgressAndAssessment(env, projectId);
+    if (executionCtx && typeof executionCtx.waitUntil === "function") {
+      // 先同步刷新数值进度，再将项目级 AI 综述放到后台异步刷新，提交响应提速一倍
+      await refreshProjectProgressAndAssessment(env, projectId, false);
+      executionCtx.waitUntil(
+        refreshProjectProgressAndAssessment(env, projectId, true).catch(() => {})
+      );
+    } else {
+      await refreshProjectProgressAndAssessment(env, projectId, true);
+    }
   }
 }
 

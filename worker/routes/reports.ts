@@ -443,6 +443,13 @@ reportRoutes.post("/daily", async (c) => {
     ? `${rawContent}\n\n【补充背景说明（针对“${clarificationQuestion ?? "偏离/简略说明"}”）】：${clarificationAnswer}`
     : rawContent;
 
+  let execCtx: { waitUntil(promise: Promise<unknown>): void } | undefined;
+  try {
+    execCtx = c.executionCtx;
+  } catch {
+    execCtx = undefined;
+  }
+
   try {
     await evaluateReportAndSyncProjects({
       env: c.env,
@@ -451,6 +458,7 @@ reportRoutes.post("/daily", async (c) => {
       reportDate,
       userId: user.id,
       rawTextForAi: combinedText,
+      executionCtx: execCtx,
     });
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : "AI 评估暂不可用";
@@ -492,6 +500,13 @@ reportRoutes.post("/daily/:id/retry-ai", async (c) => {
     ? `${String(row.raw_content)}\n\n【补充背景说明】：${String(row.clarification_answer)}`
     : String(row.raw_content);
 
+  let retryExecCtx: { waitUntil(promise: Promise<unknown>): void } | undefined;
+  try {
+    retryExecCtx = c.executionCtx;
+  } catch {
+    retryExecCtx = undefined;
+  }
+
   try {
     await evaluateReportAndSyncProjects({
       env: c.env,
@@ -500,6 +515,7 @@ reportRoutes.post("/daily/:id/retry-ai", async (c) => {
       reportDate: String(row.report_date),
       userId: String(row.user_id),
       rawTextForAi: combinedText,
+      executionCtx: retryExecCtx,
     });
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : "AI 重评失败";

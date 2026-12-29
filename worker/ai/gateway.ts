@@ -139,6 +139,7 @@ export async function callStructuredLlm<T>(params: {
     rawOutputText = payload.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
   } else {
     const endpoint = `${baseUrl}/chat/completions`;
+    const isAliyunCompatible = baseUrl.includes("aliyuncs.com");
     const resp = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -149,6 +150,7 @@ export async function callStructuredLlm<T>(params: {
         model,
         temperature: 0.2,
         response_format: { type: "json_object" },
+        ...(isAliyunCompatible ? { enable_thinking: false } : {}),
         messages: [
           {
             role: "system",
@@ -160,7 +162,7 @@ export async function callStructuredLlm<T>(params: {
           },
         ],
       }),
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(75_000),
     });
 
     if (!resp.ok) {
