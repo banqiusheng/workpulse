@@ -6,7 +6,6 @@ import {
   Compass,
   FileText,
   Layers,
-  QrCode,
   RefreshCw,
   Send,
   Sparkles,
@@ -49,7 +48,8 @@ interface TodayWorkspaceProps {
   currentUser: UserPublic;
   initialWorkspace?: WorkspacePayload | null;
   onNavigate: (tab: string, projectId?: string) => void;
-  onOpenQrModal: () => void;
+  onOpenQrModal?: () => void;
+  onSubmittedToday?: () => void;
 }
 
 function alignmentBadgeClass(label?: string): string {
@@ -64,7 +64,7 @@ export function TodayWorkspace({
   currentUser,
   initialWorkspace,
   onNavigate,
-  onOpenQrModal,
+  onSubmittedToday,
 }: TodayWorkspaceProps) {
   const swrKey = `workspace_${currentUser.id}`;
   const cachedInit = initialWorkspace ?? readSwrCache<WorkspacePayload>(swrKey);
@@ -238,7 +238,10 @@ export function TodayWorkspace({
         }),
       });
       localStorage.removeItem(draftStorageKey(selectedDate));
-      setToast("今日工作已梳理保存，并自动同步至项目甘特图");
+      if (selectedDate === data?.today) {
+        onSubmittedToday?.();
+      }
+      setToast("日报已保存并同步至项目甘特图");
       await loadWorkspace(selectedDate);
       if (showMyArchive) void loadMyArchive();
     } catch (err) {
@@ -352,42 +355,30 @@ export function TodayWorkspace({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <header className="hero-header-card">
-        <div>
-          <h1 className="page-title">每日工作梳理与成长汇报</h1>
-          <p className="page-subtitle">
-            随手记录今日推进，AI 自动帮您梳理产出结构、校准负责事项方向并同步至项目甘特图
-          </p>
-        </div>
+      <header className="page-header">
+        <h1 className="page-title">写日报 · 周报</h1>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <button type="button" className="btn-secondary" onClick={onOpenQrModal}>
-            <QrCode size={15} />
-            <span>扫码 / 群链接填报</span>
+        <div className="seg-bar" role="tablist" aria-label="汇报类型切换">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "daily"}
+            className={`seg-btn ${mode === "daily" ? "active" : ""}`}
+            onClick={() => setMode("daily")}
+          >
+            <FileText size={15} strokeWidth={1.85} />
+            <span>写日报</span>
           </button>
-
-          <div className="seg-bar" role="tablist" aria-label="汇报类型切换">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "daily"}
-              className={`seg-btn ${mode === "daily" ? "active" : ""}`}
-              onClick={() => setMode("daily")}
-            >
-              <FileText size={15} strokeWidth={1.9} />
-              <span>每日梳理</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "weekly"}
-              className={`seg-btn ${mode === "weekly" ? "active" : ""}`}
-              onClick={() => setMode("weekly")}
-            >
-              <Layers size={15} strokeWidth={1.9} />
-              <span className="num">本周周报 ({data?.weekInfo.weekKey})</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "weekly"}
+            className={`seg-btn ${mode === "weekly" ? "active" : ""}`}
+            onClick={() => setMode("weekly")}
+          >
+            <Layers size={15} strokeWidth={1.85} />
+            <span className="num">写周报 ({data?.weekInfo.weekKey})</span>
+          </button>
         </div>
       </header>
 
@@ -673,16 +664,24 @@ export function TodayWorkspace({
                   )}
 
                   {fb && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 12,
+                        paddingTop: 10,
+                        borderTop: "1px solid var(--hairline)",
+                      }}
+                    >
                       <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.65 }}>{fb.summary}</p>
 
                       {((fb.workStructuring && fb.workStructuring.length > 0) ||
                         fb.recognizedProgress.length > 0) && (
-                        <div className="sand-well">
-                          <strong style={{ fontSize: 13.5, display: "block", marginBottom: 6 }}>
-                            1. 今日产出结构化梳理
+                        <div>
+                          <strong style={{ fontSize: 13, color: "var(--ink-secondary)", display: "block", marginBottom: 4 }}>
+                            产出要点
                           </strong>
-                          <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 5, fontSize: 13.5 }}>
+                          <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4, fontSize: 13.5 }}>
                             {(fb.workStructuring && fb.workStructuring.length > 0
                               ? fb.workStructuring
                               : fb.recognizedProgress
@@ -694,44 +693,36 @@ export function TodayWorkspace({
                       )}
 
                       {(fb.courseCorrection || fb.gentleReminder) && (
-                        <div className="warm-well">
-                          <strong style={{ fontSize: 13.5, display: "block", marginBottom: 4, color: "var(--warn-fg)" }}>
-                            2. 针对负责事项的方向校准与纠偏
-                          </strong>
-                          <p style={{ margin: 0, fontSize: 13.5 }}>
-                            {fb.courseCorrection || fb.gentleReminder}
-                          </p>
+                        <div style={{ fontSize: 13.5, color: "var(--warn-fg)" }}>
+                          <strong>方向提醒：</strong>
+                          {fb.courseCorrection || fb.gentleReminder}
                         </div>
                       )}
 
-                      <div className="sand-well">
-                        <strong style={{ fontSize: 13.5, display: "block", marginBottom: 6 }}>
-                          3. 明日优先行动与成长建议
+                      <div>
+                        <strong style={{ fontSize: 13, color: "var(--ink-secondary)", display: "block", marginBottom: 4 }}>
+                          下一步建议
                         </strong>
-                        <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6 }}>
+                        <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4, fontSize: 13.5 }}>
                           {fb.nextSteps.map((step, idx) => (
-                            <li key={idx} style={{ fontSize: 13.5 }}>
-                              {step}
-                            </li>
+                            <li key={idx}>{step}</li>
                           ))}
                         </ul>
 
                         {fb.growthAdvice && (
                           <div
                             style={{
-                              marginTop: 10,
-                              paddingTop: 10,
-                              borderTop: "1px solid var(--hairline)",
+                              marginTop: 8,
                               display: "flex",
                               alignItems: "flex-start",
-                              gap: 8,
-                              fontSize: 13.5,
+                              gap: 6,
+                              fontSize: 13,
                               color: "var(--terra)",
-                              fontWeight: 700,
+                              fontWeight: 600,
                             }}
                           >
-                            <TrendingUp size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-                            <span>成长进阶建议：{fb.growthAdvice}</span>
+                            <TrendingUp size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+                            <span>{fb.growthAdvice}</span>
                           </div>
                         )}
                       </div>
@@ -739,38 +730,22 @@ export function TodayWorkspace({
                   )}
 
                   {report.routedItems.length > 0 && (
-                    <div className="sand-well">
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink-secondary)", marginBottom: 8 }}>
-                        已自动归集写入项目甘特图流水：
-                      </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        {report.routedItems.map((item) => (
-                          <div
-                            key={item.id}
-                            style={{
-                              background: "var(--surface)",
-                              borderRadius: 10,
-                              padding: "9px 12px",
-                              border: "1px solid var(--hairline)",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 4,
-                            }}
-                          >
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                              {item.projectName ? (
-                                <span className="badge badge-charcoal">{item.projectName}</span>
-                              ) : (
-                                <span className="badge badge-neutral">日常 / 非项目事务</span>
-                              )}
-                              {item.deliverableTitle && (
-                                <span className="badge badge-neutral">关联工作：{item.deliverableTitle}</span>
-                              )}
-                            </div>
-                            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{item.extractedWork}</div>
-                          </div>
-                        ))}
-                      </div>
+                    <div
+                      style={{
+                        paddingTop: 10,
+                        borderTop: "1px solid var(--hairline)",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 6,
+                        alignItems: "center",
+                      }}
+                    >
+                      <span style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>已同步甘特：</span>
+                      {report.routedItems.map((item) => (
+                        <span key={item.id} className="badge badge-neutral">
+                          {item.projectName || "日常"} · {item.extractedWork}
+                        </span>
+                      ))}
                     </div>
                   )}
                 </section>
@@ -1000,30 +975,32 @@ export function TodayWorkspace({
           )}
 
           <section className="bento-card" style={{ padding: 18 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Target size={17} strokeWidth={2} />
-                <h3 style={{ fontSize: 15.5, fontWeight: 800, margin: 0 }}>
-                  我负责的项目与工作内容
-                </h3>
-              </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+              <Target size={16} strokeWidth={2} />
+              <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>我负责的项目任务</h3>
             </div>
 
             {data?.assignedProjects.length === 0 ? (
-              <div className="sand-well" style={{ fontSize: 13.5, color: "var(--ink-secondary)" }}>
-                您当前暂未分配到进行中的项目，所写日报将按公司常态职责梳理与沉淀成长画像。
-              </div>
+              <p style={{ margin: 0, fontSize: 13, color: "var(--ink-muted)" }}>
+                暂未分配进行中的项目，所写日报按常态职责归档。
+              </p>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                {(data?.assignedProjects ?? []).map((proj) => (
-                  <div key={proj.id} className="sand-well" style={{ padding: 13 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                {(data?.assignedProjects ?? []).map((proj, pIdx) => (
+                  <div
+                    key={proj.id}
+                    style={{
+                      paddingTop: pIdx > 0 ? 12 : 0,
+                      borderTop: pIdx > 0 ? "1px solid var(--hairline)" : "none",
+                    }}
+                  >
                     <div
                       style={{
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
                         gap: 8,
-                        marginBottom: 6,
+                        marginBottom: 8,
                       }}
                     >
                       <button
@@ -1032,55 +1009,45 @@ export function TodayWorkspace({
                         style={{
                           padding: 0,
                           minHeight: "auto",
-                          fontWeight: 800,
+                          fontWeight: 700,
+                          fontSize: 14,
                           color: "var(--ink)",
-                          textAlign: "left",
                         }}
                         onClick={() => onNavigate("projects", proj.id)}
                       >
-                        {proj.name}
+                        {proj.name} →
                       </button>
                       <span className="badge badge-neutral">{proj.stage}</span>
                     </div>
-                    <p style={{ fontSize: 12.5, color: "var(--ink-secondary)", margin: "0 0 10px" }}>
-                      职责：{proj.projectResponsibilities}
-                    </p>
 
                     {proj.deliverables.length === 0 ? (
-                      <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
-                        暂未拆解具体交付项
-                      </div>
+                      <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>暂未拆解工作项</div>
                     ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
                         {proj.deliverables.map((del) => (
-                          <div
-                            key={del.id}
-                            style={{
-                              background: "var(--surface)",
-                              borderRadius: 10,
-                              padding: "9px 11px",
-                              border: "1px solid var(--hairline)",
-                            }}
-                          >
+                          <div key={del.id}>
                             <div
                               style={{
                                 display: "flex",
                                 justifyContent: "space-between",
                                 alignItems: "center",
                                 gap: 6,
-                                marginBottom: 5,
+                                marginBottom: 4,
                               }}
                             >
-                              <span style={{ fontSize: 13, fontWeight: 700 }}>
-                                [{del.priority}] {del.title}
+                              <span style={{ fontSize: 13, color: "var(--ink)" }}>
+                                <strong style={{ color: del.priority === "P0" ? "var(--terra)" : "var(--ink-secondary)" }}>
+                                  {del.priority}
+                                </strong>{" "}
+                                {del.title}
                               </span>
-                              <span className="num" style={{ fontSize: 12.5, fontWeight: 800 }}>
+                              <span className="num" style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)" }}>
                                 {del.effectiveProgress}%
                               </span>
                             </div>
                             {del.sourceMeetingTitle && (
-                              <div style={{ fontSize: 11.5, color: "var(--terra)", fontWeight: 700, marginBottom: 4 }}>
-                                会议交办：《{del.sourceMeetingTitle}》{del.endDate ? ` · 截止 ${del.endDate}` : ""}
+                              <div style={{ fontSize: 11.5, color: "var(--terra)", marginBottom: 3 }}>
+                                会议交办{del.endDate ? ` · 截止 ${del.endDate}` : ""}
                               </div>
                             )}
                             <div className="progress-track">

@@ -297,6 +297,133 @@ export async function buildWorkspacePayload(
   };
 }
 
+export async function buildDailyOverviewPayload(
+  db: D1Database,
+  user: import("../../shared/types").UserPublic,
+  requestedDate?: string | null
+) {
+  const today = getBeijingDateStr();
+  const dateStr =
+    requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && requestedDate <= today
+      ? requestedDate
+      : today;
+  const weekday = getWeekdayInfo(dateStr);
+
+  const [usersRes, reportsRes, logsRes, exemptionsRes] = await db.batch<Record<string, unknown>>([
+    db.prepare(
+      `SELECT id, name, job_title FROM users WHERE is_active = 1 ORDER BY name ASC`
+    ),
+    db
+      .prepare(
+        `SELECT r.*, u.name AS user_name, u.job_title AS user_job_title
+         FROM daily_reports r
+         JOIN users u ON u.id = r.user_id
+         WHERE r.report_date = ? AND u.is_active = 1
+         ORDER BY r.submitted_at DESC`
+      )
+      .bind(dateStr),
+    db
+      .prepare(
+        `SELECT l.*, u.name AS user_name, p.name AS project_name,
+                ms.title AS milestone_title, d.title AS deliverable_title
+         FROM project_progress_logs l
+         JOIN daily_reports dr ON dr.id = l.source_report_id AND l.source_type = 'daily'
+         JOIN users u ON u.id = l.user_id
+         LEFT JOIN projects p ON p.id = l.project_id
+         LEFT JOIN project_milestones ms ON ms.id = l.milestone_id
+         LEFT JOIN member_deliverables d ON d.id = l.deliverable_id
+         WHERE dr.report_date = ?
+         ORDER BY l.created_at ASC`
+      )
+      .bind(dateStr),
+    db
+      .prepare(
+        `SELECT e.user_id, e.reason, u.name AS user_name, u.job_title
+         FROM attendance_exemptions e
+         JOIN users u ON u.id = e.user_id
+         WHERE e.exempt_date = ? AND u.is_active = 1`
+      )
+      .bind(dateStr),
+  ]);
+
+  const activeUsers = (usersRes.results ?? []).map((u) => ({
+    id: String(u.id),
+    name: String(u.name),
+    jobTitle: String(u.job_title ?? ""),
+  }));
+
+  const logsByRep = new Map<string, ProjectProgressLog[]>();
+  for (const l of logsRes.results ?? []) {
+    const rid = String(l.source_report_id ?? "");
+    const list = logsByRep.get(rid) ?? [];
+    list.push({
+      id: String(l.id),
+      sourceType: "daily",
+      sourceReportId: rid,
+      userId: String(l.user_id),
+      userName: String(l.user_name),
+      logDate: String(l.log_date),
+      projectId: l.project_id ? String(l.project_id) : null,
+      projectName: l.project_name ? String(l.project_name) : null,
+      milestoneId: l.milestone_id ? String(l.milestone_id) : null,
+      milestoneTitle: l.milestone_title ? String(l.milestone_title) : null,
+      deliverableId: l.deliverable_id ? String(l.deliverable_id) : null,
+      deliverableTitle: l.deliverable_title ? String(l.deliverable_title) : null,
+      extractedWork: String(l.extracted_work),
+      impactNote: String(l.impact_note ?? ""),
+      blockerNote: l.blocker_note ? String(l.blocker_note) : null,
+      createdAt: String(l.created_at),
+    });
+    logsByRep.set(rid, list);
+  }
+
+  const submittedReports = (reportsRes.results ?? []).map((row) =>
+    serializeDailyReportRow(row, logsByRep.get(String(row.id)) ?? [], user.systemRole)
+  );
+
+  const submittedUserIds = new Set(submittedReports.map((r) => r.userId));
+  const exemptUsers = (exemptionsRes.results ?? [])
+    .filter((e) => !submittedUserIds.has(String(e.user_id)))
+    .map((e) => ({
+      id: String(e.user_id),
+      name: String(e.user_name),
+      jobTitle: String(e.job_title ?? ""),
+      reason: String(e.reason ?? "请假/免交"),
+    }));
+  const exemptIds = new Set(exemptUsers.map((e) => e.id));
+
+  const missingUsers = activeUsers.filter(
+    (u) => !submittedUserIds.has(u.id) && !exemptIds.has(u.id)
+  );
+
+  return {
+    date: dateStr,
+    today,
+    weekdayLabel: weekday.label,
+    isWorkday: weekday.isWorkday,
+    mySubmittedToday:
+      dateStr === today
+        ? submittedUserIds.has(user.id)
+        : undefined,
+    counts: {
+      totalActive: activeUsers.length,
+      shouldSubmitCount: Math.max(0, activeUsers.length - exemptUsers.length),
+      submittedCount: submittedReports.length,
+      missingCount: missingUsers.length,
+      exemptCount: exemptUsers.length,
+    },
+    missingUsers,
+    exemptUsers,
+    submittedReports,
+  };
+}
+
+reportRoutes.get("/overview", async (c) => {
+  const user = c.get("user");
+  const payload = await buildDailyOverviewPayload(c.env.DB, user, c.req.query("date"));
+  return c.json(payload);
+});
+
 reportRoutes.get("/workspace", async (c) => {
   const user = c.get("user");
   const payload = await buildWorkspacePayload(c.env.DB, user, c.req.query("date"));

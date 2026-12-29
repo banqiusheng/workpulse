@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Award, Compass, FileText, History, Sparkles, Target, TrendingUp } from "lucide-react";
+import { Award, Compass, FileText, History, Sparkles, Target, TrendingUp, Users } from "lucide-react";
 import { apiFetch, readSwrCache, writeSwrCache } from "../api";
 import { AvatarBadge, ProgressRing, RadarChart5D } from "../components/VisualPrimitives";
+import { TeamMembersPage } from "./TeamAndSettings";
 import type {
   DailyReportView,
   TeamMemberGrowthCard,
@@ -11,9 +12,20 @@ import type {
 
 interface GrowthPortraitsPageProps {
   currentUser: UserPublic;
+  initialSubTab?: "portraits" | "roster";
+  onSubTabChange?: (tab: "portraits" | "roster") => void;
 }
 
-export function GrowthPortraitsPage({ currentUser }: GrowthPortraitsPageProps) {
+export function GrowthPortraitsPage({
+  currentUser,
+  initialSubTab = "portraits",
+  onSubTabChange,
+}: GrowthPortraitsPageProps) {
+  const [subTab, setSubTab] = useState<"portraits" | "roster">(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
   const cached = readSwrCache<TeamMemberGrowthCard[]>("growth_portraits");
   const [cards, setCards] = useState<TeamMemberGrowthCard[]>(cached ?? []);
   const [selectedUserId, setSelectedUserId] = useState<string>(currentUser.id);
@@ -85,40 +97,70 @@ export function GrowthPortraitsPage({ currentUser }: GrowthPortraitsPageProps) {
   }, [activeCard?.user.id, canGenerateForSelected]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <header className="hero-header-card">
-        <div>
-          <h1 className="page-title">全员阶段性成长画像</h1>
-          <p className="page-subtitle">
-            面向团队公开共进：记录每个人负责的主攻领域、工作方式校准迭代与阶段性能力跃迁轨迹
-          </p>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <header className="page-header">
+        <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+          <h1 className="page-title">
+            {currentUser.systemRole === "admin" ? "团队与成长画像" : "全员成长画像"}
+          </h1>
+
+          {currentUser.systemRole === "admin" && (
+            <div className="seg-bar">
+              <button
+                type="button"
+                className={`seg-btn ${subTab === "portraits" ? "active" : ""}`}
+                onClick={() => {
+                  setSubTab("portraits");
+                  onSubTabChange?.("portraits");
+                }}
+              >
+                <TrendingUp size={14} />
+                <span>成长画像</span>
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${subTab === "roster" ? "active" : ""}`}
+                onClick={() => {
+                  setSubTab("roster");
+                  onSubTabChange?.("roster");
+                }}
+              >
+                <Users size={14} />
+                <span>成员与职责管理</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {activeCard && canGenerateForSelected && (
+        {subTab === "portraits" && activeCard && canGenerateForSelected && (
           <button
             type="button"
             className="btn-primary"
             disabled={generating}
             onClick={() => void handleGenerateSnapshot(activeCard.user.id, activeCard.user.name)}
           >
-            <Sparkles size={16} />
+            <Sparkles size={15} />
             <span>
               {generating
-                ? "AI 正在提炼阶段成长轨迹..."
+                ? "正在提炼..."
                 : latest
-                  ? `生成 ${activeCard.user.name} 新一期阶段快照`
-                  : `生成 ${activeCard.user.name} 首期成长画像`}
+                  ? `更新 ${activeCard.user.name} 画像`
+                  : `生成 ${activeCard.user.name} 画像`}
             </span>
           </button>
         )}
       </header>
 
-      {error && <div className="banner-error">{error}</div>}
-      {toast && <div className="banner-ok">{toast}</div>}
-
-      {loading ? (
-        <div className="bento-card">正在加载团队成长画像...</div>
+      {subTab === "roster" && currentUser.systemRole === "admin" ? (
+        <TeamMembersPage embedded />
       ) : (
+        <>
+          {error && <div className="banner-error">{error}</div>}
+          {toast && <div className="banner-ok">{toast}</div>}
+
+          {loading ? (
+            <div className="bento-card">正在加载团队成长画像...</div>
+          ) : (
         <>
           {/* 顶部全员名片切换画廊 */}
           <div
@@ -388,89 +430,79 @@ export function GrowthPortraitsPage({ currentUser }: GrowthPortraitsPageProps) {
                 </section>
               )}
 
-              {/* 近期原始日报与周报原文台账（管理员或本人可直接核阅每一篇一手原文） */}
+              {/* 近期原始日报与历史快照改为可折叠面板，按需展开不刷屏 */}
               {canGenerateForSelected && (
-                <section className="bento-card">
-                  <div className="section-head">
-                    <h3 className="section-title">
-                      <FileText size={18} />
-                      <span>{activeCard.user.name} 近期提交的原始日报与周报原文</span>
-                    </h3>
+                <details className="report-list-shell">
+                  <summary
+                    className="report-list-toolbar"
+                    style={{ cursor: "pointer", listStyle: "none", borderBottom: "none" }}
+                  >
+                    <span className="section-title">
+                      <FileText size={16} />
+                      <span>{activeCard.user.name} 的近期原始日报与周报（点击展开）</span>
+                    </span>
                     <span className="badge badge-neutral num">
-                      最近 {memberReports?.dailyReports.length ?? 0} 篇日报 ·{" "}
+                      {memberReports?.dailyReports.length ?? 0} 篇日报 ·{" "}
                       {memberReports?.weeklyReports.length ?? 0} 篇周报
                     </span>
-                  </div>
+                  </summary>
 
-                  {loadingReports ? (
-                    <div className="sand-well" style={{ fontSize: 13.5, color: "var(--ink-secondary)" }}>
-                      正在读取原始日报记录...
-                    </div>
-                  ) : !memberReports ||
-                    (memberReports.dailyReports.length === 0 &&
-                      memberReports.weeklyReports.length === 0) ? (
-                    <div className="sand-well" style={{ fontSize: 13.5, color: "var(--ink-secondary)" }}>
-                      暂未提交过日报或周报记录。
-                    </div>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      {memberReports.dailyReports.map((rep) => (
-                        <div key={rep.id} className="sand-well" style={{ padding: "12px 15px" }}>
+                  <div style={{ borderTop: "1px solid var(--hairline)" }}>
+                    {loadingReports ? (
+                      <div style={{ padding: 18, fontSize: 13.5, color: "var(--ink-muted)" }}>
+                        正在读取原始日报...
+                      </div>
+                    ) : !memberReports ||
+                      (memberReports.dailyReports.length === 0 &&
+                        memberReports.weeklyReports.length === 0) ? (
+                      <div style={{ padding: 18, fontSize: 13.5, color: "var(--ink-muted)" }}>
+                        暂无已提交记录。
+                      </div>
+                    ) : (
+                      <div>
+                        {memberReports.dailyReports.map((rep) => (
                           <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              flexWrap: "wrap",
-                              gap: 8,
-                              marginBottom: 6,
-                            }}
+                            key={rep.id}
+                            className="report-accordion-item"
+                            style={{ padding: "13px 20px" }}
                           >
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                              <span className="badge badge-charcoal num">{rep.reportDate}</span>
-                              <span className="badge badge-neutral num">原始日报 v{rep.version}</span>
-                              {rep.employeeFeedback && (
-                                <span className="badge badge-ok">
-                                  {rep.employeeFeedback.alignmentLabel}
-                                </span>
-                              )}
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                              <strong className="num" style={{ fontSize: 13 }}>
+                                {rep.reportDate} · 日报 v{rep.version}
+                              </strong>
+                              <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                                {rep.submittedAt.replace("T", " ").slice(0, 16)}
+                              </span>
                             </div>
-                            <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                              提交于 {rep.submittedAt.replace("T", " ").slice(0, 16)}
-                            </span>
+                            <p className="report-raw-prose">{rep.rawContent}</p>
                           </div>
-                          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.65 }}>
-                            {rep.rawContent}
-                          </p>
-                          {rep.clarificationAnswer && (
-                            <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--warn-fg)" }}>
-                              补充说明：{rep.clarificationAnswer}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-
-                      {memberReports.weeklyReports.map((wk) => (
-                        <div key={wk.id} className="sand-well" style={{ padding: "12px 15px" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                            <span className="badge badge-charcoal num">
-                              原始周报 · {wk.weekKey} (v{wk.version})
-                            </span>
-                            <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-                              {wk.weekStartDate} ~ {wk.weekEndDate}
-                            </span>
+                        ))}
+                        {memberReports.weeklyReports.map((wk) => (
+                          <div
+                            key={wk.id}
+                            className="report-accordion-item"
+                            style={{ padding: "13px 20px" }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                              <strong className="num" style={{ fontSize: 13 }}>
+                                {wk.weekKey} · 周报 v{wk.version}
+                              </strong>
+                              <span className="num" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                                {wk.weekStartDate} ~ {wk.weekEndDate}
+                              </span>
+                            </div>
+                            <p className="report-raw-prose">{wk.summaryContent}</p>
                           </div>
-                          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.65 }}>
-                            {wk.summaryContent}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </details>
               )}
             </>
           )}
+        </>
+      )}
         </>
       )}
     </div>

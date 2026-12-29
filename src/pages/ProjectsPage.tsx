@@ -916,38 +916,35 @@ export function ProjectsPage({
   // =========================================================================
   if (!activeProjectId) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        <header className="hero-header-card">
-          <div>
-            <h1 className="page-title">项目人物甘特看板</h1>
-            <p className="page-subtitle">
-              一眼看清每位成员在时间轴上负责的工作内容与实时推进度，日报与会议记录自动驱动进度条
-            </p>
-          </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <header className="page-header">
+          <h1 className="page-title">项目甘特看板</h1>
 
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <div className="seg-bar">
-              <button
-                type="button"
-                className={`seg-btn ${listMode === "gantt_all" ? "active" : ""}`}
-                onClick={() => setListMode("gantt_all")}
-              >
-                <BarChart3 size={15} />
-                <span>全景人物甘特图</span>
-              </button>
-              <button
-                type="button"
-                className={`seg-btn ${listMode === "cards" ? "active" : ""}`}
-                onClick={() => setListMode("cards")}
-              >
-                <FolderKanban size={15} />
-                <span className="num">项目列表 ({projects.length})</span>
-              </button>
-            </div>
+            {projects.length > 1 && (
+              <div className="seg-bar">
+                <button
+                  type="button"
+                  className={`seg-btn ${listMode === "gantt_all" ? "active" : ""}`}
+                  onClick={() => setListMode("gantt_all")}
+                >
+                  <BarChart3 size={14} />
+                  <span>跨项目甘特全景</span>
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${listMode === "cards" ? "active" : ""}`}
+                  onClick={() => setListMode("cards")}
+                >
+                  <FolderKanban size={14} />
+                  <span className="num">项目卡片 ({projects.length})</span>
+                </button>
+              </div>
+            )}
 
             {currentUser.systemRole === "admin" && (
               <button type="button" className="btn-primary" onClick={openCreateModal}>
-                <Plus size={17} />
+                <Plus size={16} />
                 <span>新建项目</span>
               </button>
             )}
@@ -961,80 +958,103 @@ export function ProjectsPage({
           <div className="bento-card">正在加载项目甘特看板...</div>
         ) : projects.length === 0 ? (
           <div className="bento-card" style={{ textAlign: "center", padding: "46px 20px" }}>
-            <FolderKanban size={36} strokeWidth={1.6} color="var(--ink-muted)" />
-            <h2 style={{ fontSize: 19, margin: "12px 0 6px" }}>暂未创建任何项目</h2>
-            <p style={{ color: "var(--ink-secondary)", margin: "0 0 18px", fontSize: 14 }}>
-              创建项目并勾选成员职责后，AI 将在后台自动生成人物甘特排期看板。
+            <FolderKanban size={34} strokeWidth={1.6} color="var(--ink-muted)" />
+            <h2 style={{ fontSize: 18, margin: "12px 0 6px" }}>暂未创建任何项目</h2>
+            <p style={{ color: "var(--ink-secondary)", margin: "0 0 18px", fontSize: 13.5 }}>
+              创建项目并勾选成员职责后，AI 将自动生成人物甘特排期看板。
             </p>
             {currentUser.systemRole === "admin" && (
               <button type="button" className="btn-primary" onClick={openCreateModal}>
-                <Plus size={16} />
+                <Plus size={15} />
                 <span>创建首个项目</span>
               </button>
             )}
           </div>
         ) : (
           <>
-            {/* 顶部项目快捷切换条 */}
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            {/* 紧凑单行项目直达胶囊条（不挤占首屏甘特图高度） */}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: 12.5, color: "var(--ink-muted)", fontWeight: 600 }}>
+                进入单项目管理：
+              </span>
               {projects.map((p) => {
                 const hb = healthBadge(p.healthStatus);
                 return (
                   <button
                     key={p.id}
                     type="button"
-                    className="bento-card"
+                    className="btn-secondary"
+                    style={{ minHeight: 34, padding: "0 12px", borderRadius: 999 }}
                     onClick={() => {
                       setActiveProjectId(p.id);
                       void loadProjectDetail(p.id);
                     }}
-                    style={{
-                      flex: "1 1 280px",
-                      padding: "16px 18px",
-                      cursor: "pointer",
-                      textAlign: "left",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 14,
-                    }}
                   >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
-                        <span className="badge badge-charcoal num">{p.code}</span>
-                        <span className={hb.cls}>{hb.text}</span>
-                        {p.aiDecomposeStatus === "running" && (
-                          <span className="badge badge-warn">
-                            <span className="live-pulse-dot" style={{ width: 6, height: 6 }} />
-                            <span>AI 后台拆解中</span>
-                          </span>
-                        )}
-                        {p.aiDecomposeStatus === "draft_ready" && (
-                          <span className="badge badge-ok">拆解草案就绪</span>
-                        )}
-                      </div>
-                      <strong style={{ fontSize: 16.5, display: "block", marginBottom: 2 }}>
-                        {p.name}
-                      </strong>
-                      <span style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
-                        {p.stage} · {p.memberCount} 名成员 · 点击进入单项目排期管理
+                    <strong>{p.name}</strong>
+                    <span className="num" style={{ color: "var(--terra)", fontWeight: 700 }}>
+                      {p.overallProgress}%
+                    </span>
+                    {p.healthStatus !== "on_track" && (
+                      <span className={hb.cls} style={{ padding: "1px 6px", fontSize: 11 }}>
+                        {hb.text}
                       </span>
-                    </div>
-
-                    <ProgressRing value={p.overallProgress} size={52} />
+                    )}
+                    {p.aiDecomposeStatus === "running" && (
+                      <span className="live-pulse-dot" title="AI 后台拆解中" />
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            {listMode === "gantt_all" && overviewGantt && (
-              <PersonGanttBoard
-                today={overviewGantt.today}
-                deliverables={overviewGantt.deliverables}
-                activityDatesByDeliverable={overviewGantt.activityDatesByDeliverable}
-                showProjectTag={projects.length > 1}
-                onSelectDeliverable={openDeliverableCalibration}
-              />
+            {listMode === "cards" ? (
+              <div className="two-col-grid">
+                {projects.map((p) => {
+                  const hb = healthBadge(p.healthStatus);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="bento-card"
+                      onClick={() => {
+                        setActiveProjectId(p.id);
+                        void loadProjectDetail(p.id);
+                      }}
+                      style={{
+                        padding: "16px 18px",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 14,
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                          <span className="badge badge-neutral num">{p.code}</span>
+                          <span className={hb.cls}>{hb.text}</span>
+                        </div>
+                        <strong style={{ fontSize: 16, display: "block" }}>{p.name}</strong>
+                        <span style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
+                          {p.stage} · {p.memberCount} 人
+                        </span>
+                      </div>
+                      <ProgressRing value={p.overallProgress} size={48} />
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              overviewGantt && (
+                <PersonGanttBoard
+                  today={overviewGantt.today}
+                  deliverables={overviewGantt.deliverables}
+                  activityDatesByDeliverable={overviewGantt.activityDatesByDeliverable}
+                  showProjectTag={projects.length > 1}
+                  onSelectDeliverable={openDeliverableCalibration}
+                />
+              )
             )}
           </>
         )}
@@ -1198,17 +1218,25 @@ export function ProjectsPage({
             </div>
 
             {p.aiAssessment && (
-              <div className="sand-well" style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>
-                  AI 项目进展诊断：{p.aiAssessment.executiveSummary}
-                </div>
+              <details
+                style={{
+                  marginTop: 14,
+                  paddingTop: 12,
+                  borderTop: "1px solid var(--hairline)",
+                  fontSize: 13.5,
+                }}
+              >
+                <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--ink-secondary)" }}>
+                  <strong style={{ color: "var(--ink)" }}>AI 进展评估：</strong>
+                  {p.aiAssessment.executiveSummary}
+                </summary>
                 {(p.aiAssessment.bottlenecksAndRisks.length > 0 ||
                   p.aiAssessment.recommendedActions.length > 0) && (
-                  <div className="two-col-grid">
+                  <div className="two-col-grid" style={{ marginTop: 10 }}>
                     {p.aiAssessment.bottlenecksAndRisks.length > 0 && (
                       <div>
-                        <strong style={{ fontSize: 13, color: "var(--warn-fg)" }}>瓶颈与风险点：</strong>
-                        <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 13.5 }}>
+                        <strong style={{ fontSize: 12.5, color: "var(--warn-fg)" }}>风险与卡点：</strong>
+                        <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                           {p.aiAssessment.bottlenecksAndRisks.map((r, i) => (
                             <li key={i}>{r}</li>
                           ))}
@@ -1217,8 +1245,8 @@ export function ProjectsPage({
                     )}
                     {p.aiAssessment.recommendedActions.length > 0 && (
                       <div>
-                        <strong style={{ fontSize: 13, color: "var(--ok-fg)" }}>建议下一步推进：</strong>
-                        <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 13.5 }}>
+                        <strong style={{ fontSize: 12.5, color: "var(--ok-fg)" }}>推进建议：</strong>
+                        <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
                           {p.aiAssessment.recommendedActions.map((a, i) => (
                             <li key={i}>{a}</li>
                           ))}
@@ -1227,7 +1255,7 @@ export function ProjectsPage({
                     )}
                   </div>
                 )}
-              </div>
+              </details>
             )}
           </section>
 

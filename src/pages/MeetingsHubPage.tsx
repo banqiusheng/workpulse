@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Copy,
   GitMerge,
-  Link2,
   Mic,
   RefreshCw,
   Sparkles,
@@ -189,13 +188,8 @@ export function MeetingsHubPage({ currentUser, onNavigate }: MeetingsHubPageProp
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <header className="hero-header-card">
-        <div>
-          <h1 className="page-title">会议内容识别与责任落实中心</h1>
-          <p className="page-subtitle">
-            飞书/钉钉/腾讯会议逐字稿自动提取待办 → 三要素（项目·唯一责任人·截止日）确认上甘特图 → 日报漏提自动追问
-          </p>
-        </div>
+      <header className="page-header">
+        <h1 className="page-title">会议转待办</h1>
 
         {currentUser.systemRole === "admin" && (
           <button
@@ -203,8 +197,8 @@ export function MeetingsHubPage({ currentUser, onNavigate }: MeetingsHubPageProp
             className="btn-secondary"
             onClick={() => setShowWebhookDoc((v) => !v)}
           >
-            <Webhook size={16} />
-            <span>{showWebhookDoc ? "收起开放 API 接入面板" : "钉钉/飞书/腾讯会议自动推送配置"}</span>
+            <Webhook size={15} />
+            <span>{showWebhookDoc ? "收起自动接入配置" : "自动推送配置"}</span>
           </button>
         )}
       </header>
@@ -503,31 +497,48 @@ Headers:
         </form>
       </section>
 
-      {/* 已归并会议历史台账 */}
-      <section className="bento-card">
-        <div className="section-head">
+      {/* 已归并会议历史（默认仅展开最新 1 场，其余单行折叠不占屏） */}
+      <section className="report-list-shell">
+        <div className="report-list-toolbar">
           <h2 className="section-title">
-            <GitMerge size={18} />
-            <span>已归并会议与行动项追踪台账</span>
+            <GitMerge size={17} />
+            <span>历史会议记录</span>
           </h2>
           <span className="badge badge-neutral num">共 {meetings.length} 场</span>
         </div>
 
         {loading ? (
-          <p style={{ margin: 0, color: "var(--ink-secondary)" }}>正在读取会议归并记录...</p>
+          <div style={{ padding: 20, color: "var(--ink-muted)" }}>正在读取会议记录...</div>
         ) : meetings.length === 0 ? (
-          <div className="sand-well" style={{ color: "var(--ink-secondary)", fontSize: 14 }}>
-            暂无已归并的会议记录。
+          <div style={{ padding: 24, color: "var(--ink-muted)", fontSize: 13.5 }}>
+            暂无已导入的会议记录。
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {meetings.map((m) => (
-              <article key={m.id} className="sand-well" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <div>
+            {meetings.map((m, idx) => (
+              <details
+                key={m.id}
+                open={idx === 0}
+                className="report-accordion-item"
+                style={{ padding: "12px 20px" }}
+              >
+                <summary
+                  style={{
+                    cursor: "pointer",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 10,
+                    flexWrap: "wrap",
+                    listStyle: "none",
+                  }}
+                >
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span className="badge badge-charcoal">{PLATFORM_LABELS[m.platform]}</span>
-                    <strong style={{ fontSize: 16 }}>{m.title}</strong>
-                    <span className="badge badge-ok num">已联动 {m.syncedProjectCount} 个项目</span>
+                    <span className="badge badge-neutral">{PLATFORM_LABELS[m.platform]}</span>
+                    <strong style={{ fontSize: 14.5 }}>{m.title}</strong>
+                    {m.actionItems && m.actionItems.length > 0 && (
+                      <span className="badge badge-ok num">{m.actionItems.length} 项待办</span>
+                    )}
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     {m.externalUrl && (
@@ -535,71 +546,72 @@ Headers:
                         href={m.externalUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="btn-ghost"
-                        style={{ minHeight: 28, padding: "0 8px", textDecoration: "none" }}
+                        style={{ fontSize: 12.5, color: "var(--terra)", textDecoration: "none" }}
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <Link2 size={14} />
-                        <span>原纪要链接</span>
+                        原纪要 ↗
                       </a>
                     )}
                     <span className="num" style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
                       {m.meetingDate}
                     </span>
                   </div>
-                </div>
+                </summary>
 
-                {m.aiSummary && (
-                  <p style={{ margin: 0, fontSize: 14 }}>{m.aiSummary.executiveOverview}</p>
-                )}
+                <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--hairline)", display: "flex", flexDirection: "column", gap: 8 }}>
+                  {m.aiSummary && (
+                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-secondary)" }}>
+                      {m.aiSummary.executiveOverview}
+                    </p>
+                  )}
 
-                {m.actionItems && m.actionItems.length > 0 && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {m.actionItems.map((act) => (
-                      <div
-                        key={act.id}
-                        style={{
-                          background: "var(--surface)",
-                          borderRadius: 11,
-                          padding: "10px 13px",
-                          border: "1px solid var(--hairline)",
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 10,
-                          flexWrap: "wrap",
-                        }}
-                      >
-                        <div>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <span className="badge badge-neutral">{act.priority}</span>
-                            <strong style={{ fontSize: 13.5 }}>{act.title}</strong>
-                            <span style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
+                  {m.actionItems && m.actionItems.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {m.actionItems.map((act) => (
+                        <div
+                          key={act.id}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 10,
+                            flexWrap: "wrap",
+                            fontSize: 13,
+                            padding: "6px 0",
+                          }}
+                        >
+                          <div>
+                            <span className="badge badge-neutral" style={{ marginRight: 6 }}>
+                              {act.priority}
+                            </span>
+                            <strong>{act.title}</strong>
+                            <span style={{ color: "var(--ink-muted)", marginLeft: 8 }}>
                               @{act.ownerUserName || act.ownerRawName}
                               {act.dueDate ? ` · 截止 ${act.dueDate}` : ""}
                             </span>
                           </div>
-                        </div>
 
-                        {act.status === "promoted_to_gantt" ? (
-                          <button
-                            type="button"
-                            className="badge badge-ok"
-                            style={{ border: "none", cursor: "pointer" }}
-                            onClick={() => onNavigate?.("projects", act.projectId ?? undefined)}
-                          >
-                            <span>已上甘特看板追踪</span>
-                            <ArrowRight size={12} />
-                          </button>
-                        ) : act.status === "dismissed" ? (
-                          <span className="badge badge-neutral">已忽略</span>
-                        ) : (
-                          <span className="badge badge-warn">待上方核验派单</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </article>
+                          {act.status === "promoted_to_gantt" ? (
+                            <button
+                              type="button"
+                              className="badge badge-ok"
+                              style={{ border: "none", cursor: "pointer" }}
+                              onClick={() => onNavigate?.("projects", act.projectId ?? undefined)}
+                            >
+                              <span>已上甘特图</span>
+                              <ArrowRight size={11} />
+                            </button>
+                          ) : act.status === "dismissed" ? (
+                            <span className="badge badge-neutral">已忽略</span>
+                          ) : (
+                            <span className="badge badge-warn">待派单</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </details>
             ))}
           </div>
         )}

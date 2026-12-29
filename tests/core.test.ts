@@ -1269,5 +1269,25 @@ describe("全链路 API 权限边界、幂等重交与防丢数据回归测试",
     };
     expect(devTryAll.dailyReports.every((r) => r.userId === devUser.id)).toBe(true);
     expect(devTryAll.dailyReports[0].managerEval).toBeUndefined();
+
+    // 8. 验证全新首页「今日日报总览 (/api/reports/overview)」：准确统计已写/未写人数、返回已写人员原文并隔离私密诊断
+    const homeOverviewMember = (await (
+      await app.request(
+        "http://localhost/api/reports/overview",
+        { headers: { Cookie: devCookie } },
+        env
+      )
+    ).json()) as {
+      counts: { totalActive: number; submittedCount: number; missingCount: number };
+      missingUsers: Array<{ name: string }>;
+      submittedReports: Array<{ userName: string; rawContent: string; managerEval?: unknown }>;
+    };
+    expect(homeOverviewMember.counts.totalActive).toBe(2);
+    expect(homeOverviewMember.counts.submittedCount).toBe(1);
+    expect(homeOverviewMember.counts.missingCount).toBe(1);
+    expect(homeOverviewMember.missingUsers[0].name).toBe("郑国威");
+    expect(homeOverviewMember.submittedReports[0].userName).toBe("郑圆圆");
+    expect(homeOverviewMember.submittedReports[0].rawContent).toContain("证书批量导出");
+    expect(homeOverviewMember.submittedReports[0].managerEval).toBeUndefined();
   });
 });

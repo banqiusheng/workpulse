@@ -29,7 +29,7 @@ interface MemberWithCount extends UserPublic {
   activeProjectCount?: number;
 }
 
-export function TeamMembersPage() {
+export function TeamMembersPage({ embedded = false }: { embedded?: boolean }) {
   const [users, setUsers] = useState<MemberWithCount[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -198,19 +198,26 @@ export function TeamMembersPage() {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <header className="hero-header-card">
-        <div>
-          <h1 className="page-title">人员职责与多平台身份映射</h1>
-          <p className="page-subtitle">
-            维护员工常态职责、会议语音别名与飞书/企微/钉钉身份关联，确保会议任务与聊天汇报精准落实到人
-          </p>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {embedded ? (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 13.5, color: "var(--ink-muted)" }}>
+            共 {users.length} 名成员 · 维护常态职责、会议语音别名与飞书/企微/钉钉账号绑定
+          </span>
+          <button type="button" className="btn-primary" onClick={openCreate}>
+            <Plus size={15} />
+            <span>添加成员</span>
+          </button>
         </div>
-        <button type="button" className="btn-primary" onClick={openCreate}>
-          <Plus size={17} />
-          <span>添加团队成员</span>
-        </button>
-      </header>
+      ) : (
+        <header className="page-header">
+          <h1 className="page-title">人员与职责</h1>
+          <button type="button" className="btn-primary" onClick={openCreate}>
+            <Plus size={15} />
+            <span>添加成员</span>
+          </button>
+        </header>
+      )}
 
       {error && <div className="banner-error">{error}</div>}
       {toast && <div className="banner-ok">{toast}</div>}
@@ -234,62 +241,72 @@ export function TeamMembersPage() {
         </section>
       )}
 
-      <section className="bento-card">
+      <section className="report-list-shell">
         {loading ? (
-          <p style={{ margin: 0, color: "var(--ink-secondary)" }}>正在加载团队名册...</p>
+          <div style={{ padding: 20, color: "var(--ink-muted)" }}>正在加载成员名册...</div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div>
             {users.map((u) => (
               <div
                 key={u.id}
-                className="sand-well"
+                className="report-accordion-item"
                 style={{
+                  padding: "14px 20px",
                   display: "flex",
                   justifyContent: "space-between",
-                  alignItems: "flex-start",
+                  alignItems: "center",
                   gap: 16,
                   flexWrap: "wrap",
-                  opacity: u.isActive ? 1 : 0.6,
+                  opacity: u.isActive ? 1 : 0.55,
                 }}
               >
-                <div style={{ display: "flex", gap: 12, flex: "1 1 440px" }}>
-                  <AvatarBadge name={u.name} size={42} />
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap", marginBottom: 6 }}>
-                      <strong style={{ fontSize: 16 }}>{u.name}</strong>
-                      <span className="badge badge-neutral num">账号：{u.username}</span>
-                      <span className="badge badge-neutral">{u.jobTitle || "未填岗位"}</span>
+                <div style={{ display: "flex", gap: 12, alignItems: "center", flex: "1 1 420px", minWidth: 0 }}>
+                  <AvatarBadge name={u.name} size={36} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap", marginBottom: 3 }}>
+                      <strong style={{ fontSize: 15 }}>{u.name}</strong>
+                      <span style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
+                        {u.jobTitle || "成员"} · <span className="num">{u.username}</span>
+                      </span>
                       {u.systemRole === "admin" && (
                         <span className="badge badge-charcoal">管理员</span>
                       )}
                       {u.meetingAliases && (
-                        <span className="badge badge-warn">会议别名：{u.meetingAliases}</span>
+                        <span className="badge badge-warn">别名：{u.meetingAliases}</span>
                       )}
-                      {u.feishuOpenId && <span className="badge badge-ok">已绑飞书</span>}
-                      {u.wecomUserId && <span className="badge badge-ok">已绑企微</span>}
-                      {u.dingtalkUserId && <span className="badge badge-ok">已绑钉钉</span>}
+                      {u.feishuOpenId && <span className="badge badge-ok">飞书</span>}
+                      {u.wecomUserId && <span className="badge badge-ok">企微</span>}
+                      {u.dingtalkUserId && <span className="badge badge-ok">钉钉</span>}
                       {!u.isActive && <span className="badge badge-risk">已停用</span>}
                     </div>
-                    <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-secondary)" }}>
-                      常态职责：{u.generalResponsibilities || "暂未填写"}
-                    </p>
+                    <div
+                      style={{
+                        fontSize: 13,
+                        color: "var(--ink-secondary)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      职责：{u.generalResponsibilities || "暂未填写"}
+                    </div>
                   </div>
                 </div>
 
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "flex", gap: 6 }}>
                   <button type="button" className="btn-secondary" onClick={() => openEdit(u)}>
-                    <Edit3 size={14} />
-                    <span>职责与身份绑定</span>
+                    <Edit3 size={13} />
+                    <span>编辑</span>
                   </button>
                   <button
                     type="button"
-                    className="btn-secondary"
+                    className="btn-ghost"
                     onClick={() => {
                       setResetTarget(u);
                       setResetPwd("");
                     }}
                   >
-                    <KeyRound size={14} />
+                    <KeyRound size={13} />
                     <span>重置密码</span>
                   </button>
                 </div>

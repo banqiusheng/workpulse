@@ -5,7 +5,11 @@ import { getNowIso } from "./utils";
 import { authRoutes } from "./routes/auth";
 import { userRoutes } from "./routes/users";
 import { projectRoutes } from "./routes/projects";
-import { buildWorkspacePayload, reportRoutes } from "./routes/reports";
+import {
+  buildDailyOverviewPayload,
+  buildWorkspacePayload,
+  reportRoutes,
+} from "./routes/reports";
 import { dashboardRoutes, settingsRoutes } from "./routes/dashboard";
 import { growthRoutes } from "./routes/growth";
 import { externalMeetingWebhookRoutes, meetingRoutes } from "./routes/meetings";
@@ -90,9 +94,12 @@ app.get("/api/bootstrap", async (c) => {
   }
 
   const user = mapUserRow(userRow);
-  const workspace = await buildWorkspacePayload(c.env.DB, user);
+  const [workspace, overview] = await Promise.all([
+    buildWorkspacePayload(c.env.DB, user),
+    buildDailyOverviewPayload(c.env.DB, user),
+  ]);
   c.header("Server-Timing", `boot;dur=${Date.now() - t0}`);
-  return c.json({ initialized, brand, origin, user, workspace });
+  return c.json({ initialized, brand, origin, user, workspace, overview });
 });
 
 app.route("/api/auth", authRoutes);
